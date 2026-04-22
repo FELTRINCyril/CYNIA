@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_refuge_schedule_week_tree" model="ir.ui.view">
+        <field name="name">refuge.schedule.week.tree</field>
+        <field name="model">refuge.schedule.week</field>
+        <field name="arch" type="xml">
+            <tree>
+                <field name="name"/>
+                <field name="week_start"/>
+                <field name="state"/>
+                <field name="uncovered_hours"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_refuge_schedule_week_form" model="ir.ui.view">
+        <field name="name">refuge.schedule.week.form</field>
+        <field name="model">refuge.schedule.week</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_generate_proposal" type="object" string="Generer" class="btn-primary"/>
+                    <button name="action_validate" type="object" string="Valider" class="btn-success" invisible="state == 'validated'"/>
+                    <button name="action_reset_draft" type="object" string="Reinitialiser"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,validated"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="week_start"/>
+                        </group>
+                        <group>
+                            <field name="uncovered_hours" readonly="1"/>
+                        </group>
+                    </group>
+                    <field name="warning_text" nolabel="1" readonly="1" widget="text"/>
+                    <field name="shift_ids">
+                        <tree editable="bottom">
+                            <field name="date"/>
+                            <field name="employee_id"/>
+                            <field name="role"/>
+                            <field name="start_hour"/>
+                            <field name="end_hour"/>
+                            <field name="duration" readonly="1"/>
+                            <field name="state"/>
+                        </tree>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+</odoo>

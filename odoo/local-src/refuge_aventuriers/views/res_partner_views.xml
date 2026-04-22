@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_partner_form_refuge" model="ir.ui.view">
+        <field name="name">res.partner.form.refuge</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="inside">
+                <page string="Refuge">
+                    <group>
+                        <group>
+                            <field name="refuge_partner_type"/>
+                            <field name="refuge_first_visit_date" invisible="refuge_partner_type != 'client'"/>
+                            <field name="refuge_birthdate" invisible="refuge_partner_type != 'client'"/>
+                            <field name="refuge_loyalty_points" invisible="refuge_partner_type != 'client'"/>
+                        </group>
+                        <group>
+                            <field name="refuge_loyalty_last_activity" invisible="refuge_partner_type != 'client'"/>
+                            <field name="refuge_total_spent" invisible="refuge_partner_type != 'client'"/>
+                            <field name="refuge_loyalty_status" readonly="1" invisible="refuge_partner_type != 'client'"/>
+                        </group>
+                    </group>
+                    <group invisible="refuge_partner_type != 'supplier'">
+                        <field name="refuge_supplierinfo_ids" readonly="1">
+                            <tree create="false" edit="false" delete="false">
+                                <field name="product_tmpl_id" string="Produit"/>
+                                <field name="min_qty"/>
+                                <field name="price"/>
+                                <field name="delay"/>
+                            </tree>
+                        </field>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_partner_tree_refuge" model="ir.ui.view">
+        <field name="name">res.partner.tree.refuge</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//tree/field[@name='complete_name']" position="after">
+                <field name="refuge_partner_type"/>
+                <field name="refuge_loyalty_points" optional="show"/>
+                <field name="refuge_total_spent" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

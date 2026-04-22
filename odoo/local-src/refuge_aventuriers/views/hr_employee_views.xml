@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hr_employee_form_refuge" model="ir.ui.view">
+        <field name="name">hr.employee.form.refuge</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr.view_employee_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="inside">
+                <page string="Refuge">
+                    <group>
+                        <group>
+                            <field name="job_id"/>
+                            <field name="refuge_contract_type"/>
+                            <field name="refuge_weekly_hours"/>
+                            <field name="refuge_hire_date"/>
+                        </group>
+                        <group>
+                            <field name="refuge_preferred_hours"/>
+                            <field name="refuge_email"/>
+                        </group>
+                    </group>
+                    <field name="refuge_availability_ids">
+                        <tree editable="bottom">
+                            <field name="weekday"/>
+                            <field name="availability"/>
+                            <field name="preferred_start"/>
+                            <field name="preferred_end"/>
+                            <field name="note"/>
+                        </tree>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

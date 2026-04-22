@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_product_template_form_refuge" model="ir.ui.view">
+        <field name="name">product.template.form.refuge</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_only_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="inside">
+                <page string="Refuge">
+                    <group>
+                        <group>
+                            <field name="refuge_menu_category"/>
+                            <field name="refuge_is_ingredient"/>
+                            <field name="refuge_available_on_table"/>
+                        </group>
+                        <group>
+                            <field name="refuge_stock_minimum"/>
+                            <field name="refuge_dynamic_cost" readonly="1"/>
+                            <field name="standard_price"/>
+                            <field name="uom_id"/>
+                            <field name="uom_po_id"/>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_product_template_tree_refuge" model="ir.ui.view">
+        <field name="name">product.template.tree.refuge</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_tree_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//tree/field[@name='list_price']" position="after">
+                <field name="refuge_menu_category" optional="show"/>
+                <field name="refuge_stock_minimum" optional="show"/>
+                <field name="refuge_dynamic_cost" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

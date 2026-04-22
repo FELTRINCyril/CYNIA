@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="refuge_aventuriers.RefugeBarmanDashboard" owl="1">
+        <div class="o_refuge_board p-4">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <div>
+                    <h1 class="mb-1">Espace barman</h1>
+                    <p class="text-muted mb-0">Commandes table et POS visibles en temps reel.</p>
+                </div>
+                <button class="btn btn-primary" t-on-click="() => this.loadOrders()">Rafraichir</button>
+            </div>
+            <div t-if="state.loading" class="alert alert-info">Chargement des commandes...</div>
+            <div t-elif="!state.orders.length" class="alert alert-success">Aucune commande en attente.</div>
+            <div t-else="" class="o_refuge_order_grid">
+                <div class="o_refuge_order_card card shadow-sm" t-foreach="state.orders" t-as="order" t-key="order.id">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <span class="badge text-bg-dark me-2" t-esc="order.name"/>
+                                <span class="badge text-bg-secondary" t-esc="order.source"/>
+                            </div>
+                            <span class="badge" t-attf-class="badge {{ order.state === 'ready' ? 'text-bg-success' : order.state === 'preparing' ? 'text-bg-warning' : 'text-bg-primary' }}">
+                                <t t-esc="order.state"/>
+                            </span>
+                        </div>
+                        <div class="text-muted small mb-2">
+                            <span t-if="order.table_id">Table <t t-esc="order.table_id[1]"/></span>
+                            <span t-if="order.customer_name" class="ms-2"><t t-esc="order.customer_name"/></span>
+                        </div>
+                        <ul class="list-group list-group-flush mb-3">
+                            <li class="list-group-item px-0 d-flex justify-content-between" t-foreach="state.linesByOrder[order.id] || []" t-as="line" t-key="line.id">
+                                <span><t t-esc="line.qty"/> x <t t-esc="line.product_id[1]"/></span>
+                                <span t-esc="line.subtotal.toFixed(2) + ' €'"/>
+                            </li>
+                        </ul>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <strong t-esc="order.amount_total.toFixed(2) + ' €'"/>
+                            <div class="btn-group">
+                                <button class="btn btn-outline-primary btn-sm" t-if="order.state === 'pending'" t-on-click="() => this.setState(order, 'action_set_preparing')">Preparation</button>
+                                <button class="btn btn-outline-success btn-sm" t-if="order.state !== 'ready'" t-on-click="() => this.setState(order, 'action_set_ready')">Prete</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </t>
+
+    <t t-name="refuge_aventuriers.RefugeScheduleDashboard" owl="1">
+        <div class="o_refuge_board p-4">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <div>
+                    <h1 class="mb-1">Planning intelligent</h1>
+                    <p class="text-muted mb-0">Disponibilites, proposition automatique et ajustements manuels.</p>
+                </div>
+                <div class="d-flex gap-2">
+                    <select class="form-select" t-att-value="state.activeWeekId || ''" t-on-change="selectWeek">
+                        <option t-foreach="state.weeks" t-as="week" t-key="week.id" t-att-value="week.id" t-esc="week.name or week.week_start"/>
+                    </select>
+                    <button class="btn btn-outline-secondary" t-on-click="createWeek">Nouvelle semaine</button>
+                    <button class="btn btn-primary" t-on-click="generateWeek">Generer</button>
+                    <button class="btn btn-success" t-on-click="validateWeek">Valider</button>
+                </div>
+            </div>
+
+            <div t-if="state.loading" class="alert alert-info">Chargement du planning...</div>
+            <t t-else="">
+                <div class="alert alert-warning" t-if="state.activeWeek and state.activeWeek.warning_text">
+                    <pre class="mb-0"><t t-esc="state.activeWeek.warning_text"/></pre>
+                </div>
+
+                <div class="row g-4">
+                    <div class="col-12 col-xl-6">
+                        <div class="card shadow-sm">
+                            <div class="card-header">
+                                <strong>Disponibilites</strong>
+                            </div>
+                            <div class="card-body table-responsive">
+                                <table class="table table-sm align-middle">
+                                    <thead>
+                                        <tr>
+                                            <th>Employe</th>
+                                            <th t-foreach="[1,2,3,4,5,6,0]" t-as="weekday" t-key="weekday" t-esc="weekdayLabel(weekday)"/>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-foreach="state.employees" t-as="employee" t-key="employee.id">
+                                            <td>
+                                                <div class="fw-semibold" t-esc="employee.name"/>
+                                                <div class="small text-muted" t-esc="((employee.job_id &amp;&amp; employee.job_id[1]) || '') + ' • ' + employee.refuge_weekly_hours + ' h'"/>
+                                            </td>
+                                            <td t-foreach="[1,2,3,4,5,6,0]" t-as="weekday" t-key="weekday">
+                                                <select class="form-select form-select-sm"
+                                                    t-att-value="(getAvailability(employee.id, weekday) || {}).availability || 'unavailable'"
+                                                    t-on-change="(ev) => this.changeAvailability(employee.id, weekday, ev)">
+                                                    <option value="available">O</option>
+                                                    <option value="on_request">~</option>
+                                                    <option value="unavailable">X</option>
+                                                </select>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-xl-6">
+                        <div class="card shadow-sm">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <strong>Shifts</strong>
+                                <button class="btn btn-outline-primary btn-sm" t-on-click="addShift">Ajouter un shift</button>
+                            </div>
+                            <div class="card-body table-responsive">
+                                <table class="table table-sm align-middle">
+                                    <thead>
+                                        <tr>
+                                            <th>Date</th>
+                                            <th>Employe</th>
+                                            <th>Role</th>
+                                            <th>Debut</th>
+                                            <th>Fin</th>
+                                            <th>Etat</th>
+                                            <th></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr t-foreach="state.shifts" t-as="shift" t-key="shift.id">
+                                            <td><input class="form-control form-control-sm" type="date" t-att-value="shift.date" t-on-change="(ev) => this.updateShift(shift.id, 'date', ev)"/></td>
+                                            <td>
+                                                <select class="form-select form-select-sm" t-att-value="shift.employee_id[0]" t-on-change="(ev) => this.updateShift(shift.id, 'employee_id', ev)">
+                                                    <option t-foreach="state.employees" t-as="employee" t-key="employee.id" t-att-value="employee.id" t-esc="employee.name"/>
+                                                </select>
+                                            </td>
+                                            <td><input class="form-control form-control-sm" t-att-value="shift.role" t-on-change="(ev) => this.updateShift(shift.id, 'role', ev)"/></td>
+                                            <td><input class="form-control form-control-sm" type="number" step="0.5" t-att-value="shift.start_hour" t-on-change="(ev) => this.updateShift(shift.id, 'start_hour', ev)"/></td>
+                                            <td><input class="form-control form-control-sm" type="number" step="0.5" t-att-value="shift.end_hour" t-on-change="(ev) => this.updateShift(shift.id, 'end_hour', ev)"/></td>
+                                            <td>
+                                                <select class="form-select form-select-sm" t-att-value="shift.state" t-on-change="(ev) => this.updateShift(shift.id, 'state', ev)">
+                                                    <option value="proposed">Propose</option>
+                                                    <option value="confirmed">Confirme</option>
+                                                </select>
+                                            </td>
+                                            <td><button class="btn btn-outline-danger btn-sm" t-on-click="() => this.deleteShift(shift.id)">Supprimer</button></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </t>
+        </div>
+    </t>
+</templates>

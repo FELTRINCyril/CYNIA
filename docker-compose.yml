@@ -6,7 +6,6 @@
 # to your needs it will automatically be applied on top of this
 # file when the option '-f' of docker-compose is not used
 
-version: '3'
 services:
   odoo:
     build: ./odoo/
@@ -15,8 +14,8 @@ services:
     tty: true
     stdin_open: true
     ports:
-      - 8069
-      - 8072
+      - "8071:8069"
+      - "8072:8072"
     volumes:
       - "data-odoo:/odoo/data/odoo"
       - "data-odoo-db-cache:/.cachedb"
@@ -39,6 +38,8 @@ services:
       MARABUNTA_ALLOW_SERIE: "True"  # should not be set in production
       SERVER_WIDE_MODULES: web
       ODOO_CLOUD_PLATFORM_UNSAFE: 1
+      ODOO_BASE_URL: http://localhost:8071
+      ODOO_REPORT_URL: http://localhost:8071
       LOCAL_CODE_PATH: /odoo/local-src
       MIGRATION_CONFIG_FILE: /odoo/migration.yml
   db:

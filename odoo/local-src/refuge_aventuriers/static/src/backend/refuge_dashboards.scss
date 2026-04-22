@@ -1,0 +1,21 @@
+.o_refuge_board {
+    background:
+        radial-gradient(circle at top left, rgba(210, 110, 55, 0.14), transparent 30%),
+        linear-gradient(180deg, #fbf5ef 0%, #f4ede4 100%);
+    min-height: 100%;
+}
+
+.o_refuge_order_grid {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+.o_refuge_order_card {
+    border: 1px solid rgba(103, 58, 26, 0.12);
+}
+
+.o_refuge_board pre {
+    white-space: pre-wrap;
+    font-family: inherit;
+}

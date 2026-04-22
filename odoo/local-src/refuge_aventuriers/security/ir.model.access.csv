@@ -1,0 +1,8 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_refuge_table_user,access.refuge.table.user,model_refuge_table,base.group_user,1,1,1,1
+access_refuge_service_order_user,access.refuge.service.order.user,model_refuge_service_order,base.group_user,1,1,1,1
+access_refuge_service_order_line_user,access.refuge.service.order.line.user,model_refuge_service_order_line,base.group_user,1,1,1,1
+access_refuge_schedule_week_user,access.refuge.schedule.week.user,model_refuge_schedule_week,base.group_user,1,1,1,1
+access_refuge_schedule_shift_user,access.refuge.schedule.shift.user,model_refuge_schedule_shift,base.group_user,1,1,1,1
+access_refuge_employee_availability_user,access.refuge.employee.availability.user,model_refuge_employee_availability,base.group_user,1,1,1,1
+access_refuge_company_opening_slot_user,access.refuge.company.opening.slot.user,model_refuge_company_opening_slot,base.group_user,1,1,1,1

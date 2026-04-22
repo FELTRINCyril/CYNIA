@@ -1,0 +1,476 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="refuge_aventuriers.RefugeControlCenter" owl="1">
+        <div class="rfcc-app">
+            <div class="rfcc-toast-stack" t-if="state.toasts.length">
+                <div t-foreach="state.toasts" t-as="toast" t-key="toast.id" class="rfcc-toast" t-att-data-tone="toast.tone">
+                    <span t-esc="toast.message"/>
+                    <button class="rfcc-toast__close" t-on-click="() => this.removeToast(toast.id)">×</button>
+                </div>
+            </div>
+            <div class="rfcc-shell">
+                <header class="rfcc-hero">
+                    <div class="rfcc-hero__copy">
+                        <span class="rfcc-kicker">Refuge des Aventuriers</span>
+                        <h1>App d'exploitation unifiee</h1>
+                        <p>
+                            Une interface mobile-first pour piloter le bar, la salle, les tables, les stocks, la fidelite
+                            et le planning depuis un seul endroit.
+                        </p>
+                        <div class="rfcc-hero__badges">
+                            <span class="rfcc-hero-badge">Service en salle</span>
+                            <span class="rfcc-hero-badge">Barman live</span>
+                            <span class="rfcc-hero-badge">Fidelite</span>
+                            <span class="rfcc-hero-badge">Planning intelligent</span>
+                        </div>
+                    </div>
+                    <div class="rfcc-hero__actions">
+                        <button class="btn rfcc-btn rfcc-btn--primary" t-on-click="() => this.refresh()">Rafraichir</button>
+                        <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.selectTab('orders')">Commandes live</button>
+                        <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.selectTab('stock')">Stocks &amp; achats</button>
+                    </div>
+                </header>
+
+                <nav class="rfcc-tabs" aria-label="Navigation principale">
+                    <button t-foreach="tabs"
+                        t-as="tab"
+                        t-key="tab.id"
+                        class="rfcc-tab"
+                        t-att-class="state.tab === tab.id ? 'rfcc-tab is-active' : 'rfcc-tab'"
+                        t-on-click="() => this.selectTab(tab.id)">
+                        <i class="fa" t-att-class="'fa ' + tab.icon"/>
+                        <span t-esc="tab.label"/>
+                    </button>
+                </nav>
+
+                <nav class="rfcc-mobile-nav" aria-label="Navigation mobile">
+                    <button t-foreach="tabs"
+                        t-as="tab"
+                        t-key="'mobile-' + tab.id"
+                        class="rfcc-mobile-nav__item"
+                        t-att-class="state.tab === tab.id ? 'rfcc-mobile-nav__item is-active' : 'rfcc-mobile-nav__item'"
+                        t-on-click="() => this.selectTab(tab.id)">
+                        <i class="fa" t-att-class="'fa ' + tab.icon"/>
+                        <span t-esc="tab.label"/>
+                    </button>
+                </nav>
+
+                <div t-if="state.loading" class="rfcc-loading">
+                    <div class="spinner-border text-dark" role="status"/>
+                    <span>Chargement de l'application...</span>
+                </div>
+
+                <t t-else="">
+                    <section t-if="state.tab === 'overview'" class="rfcc-section">
+                        <div class="rfcc-stat-grid">
+                            <article t-foreach="statCards" t-as="card" t-key="card.label" class="rfcc-stat-card" t-att-data-tone="card.tone">
+                                <span class="rfcc-stat-card__label" t-esc="card.label"/>
+                                <strong class="rfcc-stat-card__value" t-esc="card.value"/>
+                            </article>
+                        </div>
+
+                        <div class="rfcc-panel-grid">
+                            <article class="rfcc-panel rfcc-panel--featured">
+                                <div class="rfcc-panel__head">
+                                    <div>
+                                        <span class="rfcc-panel__eyebrow">Semaine active</span>
+                                        <h2 t-esc="currentWeek ? currentWeek.name : 'Aucune semaine active'"/>
+                                    </div>
+                                    <div class="rfcc-chip" t-if="currentWeek" t-esc="currentWeek.state"/>
+                                </div>
+                                <p class="rfcc-muted" t-if="currentWeek" t-esc="formatDate(currentWeek.week_start)"/>
+                                <div class="rfcc-warning" t-if="currentWeek and currentWeek.warning_text">
+                                    <pre t-esc="currentWeek.warning_text"/>
+                                </div>
+                                <div class="rfcc-inline-actions">
+                                    <button class="btn rfcc-btn rfcc-btn--primary" t-on-click="() => this.generateWeek()">Regenerer</button>
+                                    <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.validateWeek()">Valider</button>
+                                    <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.selectTab('planning')">Ouvrir le planning</button>
+                                </div>
+                            </article>
+
+                            <article class="rfcc-panel">
+                                <div class="rfcc-panel__head">
+                                    <div>
+                                        <span class="rfcc-panel__eyebrow">Priorites</span>
+                                        <h2>Stocks critiques</h2>
+                                    </div>
+                                    <button class="btn rfcc-link-btn" t-on-click="() => { this.selectTab('stock'); this.setStockFilter('low'); }">Voir tout</button>
+                                </div>
+                                <div class="rfcc-list">
+                                    <div t-if="!lowStockPreview.length" class="rfcc-empty">Aucun produit sous seuil minimum.</div>
+                                    <article t-foreach="lowStockPreview" t-as="product" t-key="product.id" class="rfcc-list-item">
+                                        <div>
+                                            <strong t-esc="product.name"/>
+                                            <p class="rfcc-muted" t-esc="categoryLabel(product.category)"/>
+                                        </div>
+                                        <div class="text-end">
+                                            <strong t-esc="product.qty_available.toFixed(1)"/>
+                                            <p class="rfcc-muted">min. <t t-esc="product.minimum_stock.toFixed(1)"/></p>
+                                        </div>
+                                    </article>
+                                </div>
+                            </article>
+
+                            <article class="rfcc-panel">
+                                <div class="rfcc-panel__head">
+                                    <div>
+                                        <span class="rfcc-panel__eyebrow">Fidelite</span>
+                                        <h2>Top clients</h2>
+                                    </div>
+                                    <button class="btn rfcc-link-btn" t-on-click="() => this.selectTab('customers')">Explorer</button>
+                                </div>
+                                <div class="rfcc-list">
+                                    <article t-foreach="topCustomers" t-as="customer" t-key="customer.id" class="rfcc-list-item">
+                                        <div>
+                                            <strong t-esc="customer.name"/>
+                                            <p class="rfcc-muted" t-esc="customerTier(customer.points)"/>
+                                        </div>
+                                        <div class="text-end">
+                                            <strong t-esc="customer.points + ' pts'"/>
+                                            <p class="rfcc-muted" t-esc="formatCompactCurrency(customer.total_spent)"/>
+                                        </div>
+                                    </article>
+                                </div>
+                            </article>
+
+                            <article class="rfcc-panel rfcc-panel--wide">
+                                <div class="rfcc-panel__head">
+                                    <div>
+                                        <span class="rfcc-panel__eyebrow">Exploitation live</span>
+                                        <h2>Commandes recentes</h2>
+                                    </div>
+                                    <button class="btn rfcc-link-btn" t-on-click="() => this.selectTab('orders')">Voir le flux</button>
+                                </div>
+                                <div class="rfcc-order-preview-grid">
+                                    <article t-foreach="overviewOrders" t-as="order" t-key="order.id" class="rfcc-order-preview">
+                                        <div class="rfcc-order-preview__top">
+                                            <strong t-esc="order.name"/>
+                                            <span class="rfcc-chip" t-att-data-state="order.state" t-esc="order.state"/>
+                                        </div>
+                                        <p class="rfcc-muted">
+                                            <t t-if="order.table_name">Table <t t-esc="order.table_name"/> • </t>
+                                            <t t-esc="order.customer_name || 'Sans nom'"/>
+                                        </p>
+                                        <p class="rfcc-order-preview__total" t-esc="formatCompactCurrency(order.amount_total)"/>
+                                    </article>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section t-if="state.tab === 'orders'" class="rfcc-section">
+                        <div class="rfcc-section__head">
+                            <div>
+                                <span class="rfcc-panel__eyebrow">Flux barman et salle</span>
+                                <h2>Commandes de service</h2>
+                            </div>
+                            <div class="rfcc-filter-row">
+                                <button class="btn rfcc-pill" t-att-class="state.orderFilter === 'all' ? 'btn rfcc-pill is-active' : 'btn rfcc-pill'" t-on-click="() => this.setOrderFilter('all')">Toutes</button>
+                                <button class="btn rfcc-pill" t-att-class="state.orderFilter === 'pending' ? 'btn rfcc-pill is-active' : 'btn rfcc-pill'" t-on-click="() => this.setOrderFilter('pending')">En attente</button>
+                                <button class="btn rfcc-pill" t-att-class="state.orderFilter === 'preparing' ? 'btn rfcc-pill is-active' : 'btn rfcc-pill'" t-on-click="() => this.setOrderFilter('preparing')">Preparation</button>
+                                <button class="btn rfcc-pill" t-att-class="state.orderFilter === 'ready' ? 'btn rfcc-pill is-active' : 'btn rfcc-pill'" t-on-click="() => this.setOrderFilter('ready')">Pretes</button>
+                            </div>
+                        </div>
+                        <div class="rfcc-card-grid">
+                            <article t-foreach="filteredOrders" t-as="order" t-key="order.id" class="rfcc-card rfcc-card--order">
+                                <div class="rfcc-card__head">
+                                    <div>
+                                        <strong t-esc="order.name"/>
+                                        <p class="rfcc-muted">
+                                            <t t-esc="order.source"/>
+                                            <t t-if="order.table_name"> • <t t-esc="order.table_name"/></t>
+                                        </p>
+                                    </div>
+                                    <span class="rfcc-chip" t-att-data-state="order.state" t-esc="order.state"/>
+                                </div>
+                                <div class="rfcc-card__meta">
+                                    <span t-esc="order.customer_name || 'Client non renseigne'"/>
+                                    <span t-esc="formatDateTime(order.order_datetime)"/>
+                                </div>
+                                <ul class="rfcc-line-list">
+                                    <li t-foreach="order.lines" t-as="line" t-key="line.id">
+                                        <span><t t-esc="line.qty"/> x <t t-esc="line.product_name"/></span>
+                                        <strong t-esc="formatCompactCurrency(line.subtotal)"/>
+                                    </li>
+                                </ul>
+                                <div class="rfcc-card__footer">
+                                    <strong t-esc="formatCompactCurrency(order.amount_total)"/>
+                                    <div class="rfcc-inline-actions">
+                                        <button class="btn rfcc-btn rfcc-btn--ghost" t-if="order.state !== 'pending'" t-on-click="() => this.setOrderState(order, 'pending')">Remettre en attente</button>
+                                        <button class="btn rfcc-btn rfcc-btn--primary" t-if="order.state === 'pending'" t-on-click="() => this.setOrderState(order, 'preparing')">Passer en preparation</button>
+                                        <button class="btn rfcc-btn rfcc-btn--success" t-if="order.state !== 'ready'" t-on-click="() => this.setOrderState(order, 'ready')">Marquer prete</button>
+                                        <button class="btn rfcc-btn rfcc-btn--danger" t-if="order.state !== 'cancelled'" t-on-click="() => this.setOrderState(order, 'cancelled')">Annuler</button>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section t-if="state.tab === 'tables'" class="rfcc-section">
+                        <div class="rfcc-section__head">
+                            <div>
+                                <span class="rfcc-panel__eyebrow">Salle et circulation</span>
+                                <h2>Tables et acces publics</h2>
+                            </div>
+                            <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.selectTab('orders')">Voir les commandes liees</button>
+                        </div>
+                        <div class="rfcc-card-grid rfcc-card-grid--tables">
+                            <article t-foreach="state.payload.tables" t-as="table" t-key="table.id" class="rfcc-card rfcc-card--table">
+                                <div class="rfcc-card__head">
+                                    <div>
+                                        <strong t-esc="table.name"/>
+                                        <p class="rfcc-muted"><t t-esc="table.seats"/> places</p>
+                                    </div>
+                                    <span class="rfcc-chip" t-att-data-state="table.active_orders ? 'preparing' : 'ready'">
+                                        <t t-esc="table.active_orders"/> commandes
+                                    </span>
+                                </div>
+                                <p class="rfcc-table-note" t-esc="table.note || 'Aucune note de salle.'"/>
+                                <div class="rfcc-url-box">
+                                    <span class="rfcc-url-box__label">Lien public</span>
+                                    <code t-esc="table.public_url"/>
+                                </div>
+                                <div class="rfcc-inline-actions">
+                                    <button class="btn rfcc-btn rfcc-btn--primary" t-on-click="() => this.openUrl(table.public_url)">Ouvrir</button>
+                                    <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.copyUrl(table.public_url)">Copier le lien</button>
+                                    <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.openUrl(table.qr_code_url)">Voir le QR</button>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section t-if="state.tab === 'stock'" class="rfcc-section">
+                        <div class="rfcc-section__head">
+                            <div>
+                                <span class="rfcc-panel__eyebrow">Produits et achats</span>
+                                <h2>Stock, couts et fournisseurs</h2>
+                            </div>
+                            <div class="rfcc-filter-row">
+                                <button t-foreach="stockCategories.concat(['low'])" t-as="category" t-key="category"
+                                    class="btn rfcc-pill"
+                                    t-att-class="state.stockFilter === category ? 'btn rfcc-pill is-active' : 'btn rfcc-pill'"
+                                    t-on-click="() => this.setStockFilter(category)">
+                                    <t t-esc="categoryLabel(category)"/>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="rfcc-card-grid">
+                            <article t-foreach="filteredProducts" t-as="product" t-key="product.id" class="rfcc-card rfcc-card--product" t-att-data-low="product.low_stock ? '1' : '0'">
+                                <div class="rfcc-card__head">
+                                    <div>
+                                        <strong t-esc="product.name"/>
+                                        <p class="rfcc-muted" t-esc="categoryLabel(product.category)"/>
+                                    </div>
+                                    <span class="rfcc-chip" t-if="product.low_stock" t-att-data-state="'pending'">Sous seuil</span>
+                                </div>
+                                <div class="rfcc-metric-list">
+                                    <div><span>Vente</span><strong t-esc="formatCompactCurrency(product.price)"/></div>
+                                    <div><span>Cout standard</span><strong t-esc="formatCompactCurrency(product.standard_cost)"/></div>
+                                    <div><span>Cout dynamique</span><strong t-esc="formatCompactCurrency(product.dynamic_cost)"/></div>
+                                    <div><span>Stock reel</span><strong t-esc="product.qty_available.toFixed(1)"/></div>
+                                    <div><span>Stock prevu</span><strong t-esc="product.virtual_available.toFixed(1)"/></div>
+                                    <div><span>Minimum</span><strong t-esc="product.minimum_stock.toFixed(1)"/></div>
+                                </div>
+                            </article>
+                        </div>
+
+                        <div class="rfcc-panel-grid mt-4">
+                            <article class="rfcc-panel">
+                                <div class="rfcc-panel__head">
+                                    <div>
+                                        <span class="rfcc-panel__eyebrow">Approvisionnement</span>
+                                        <h2>Fournisseurs</h2>
+                                    </div>
+                                </div>
+                                <div class="rfcc-list">
+                                    <article t-foreach="state.payload.suppliers" t-as="supplier" t-key="supplier.id" class="rfcc-list-item">
+                                        <div>
+                                            <strong t-esc="supplier.name"/>
+                                            <p class="rfcc-muted">
+                                                <t t-esc="supplier.city || 'Ville non renseignee'"/> •
+                                                <t t-esc="supplier.product_count"/> produits
+                                            </p>
+                                        </div>
+                                        <div class="text-end">
+                                            <p class="rfcc-muted mb-0" t-esc="supplier.email || supplier.phone || 'Aucun contact'"/>
+                                        </div>
+                                    </article>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section t-if="state.tab === 'customers'" class="rfcc-section">
+                        <div class="rfcc-section__head">
+                            <div>
+                                <span class="rfcc-panel__eyebrow">Relation client</span>
+                                <h2>Fidelite et suivi client</h2>
+                            </div>
+                            <div class="rfcc-filter-row">
+                                <button class="btn rfcc-pill" t-att-class="state.customerFilter === 'all' ? 'btn rfcc-pill is-active' : 'btn rfcc-pill'" t-on-click="() => this.setCustomerFilter('all')">Tous</button>
+                                <button class="btn rfcc-pill" t-att-class="state.customerFilter === 'active' ? 'btn rfcc-pill is-active' : 'btn rfcc-pill'" t-on-click="() => this.setCustomerFilter('active')">Paliers actifs</button>
+                                <button class="btn rfcc-pill" t-att-class="state.customerFilter === 'vip' ? 'btn rfcc-pill is-active' : 'btn rfcc-pill'" t-on-click="() => this.setCustomerFilter('vip')">VIP</button>
+                            </div>
+                        </div>
+                        <div class="rfcc-card-grid">
+                            <article t-foreach="filteredCustomers" t-as="customer" t-key="customer.id" class="rfcc-card rfcc-card--customer">
+                                <div class="rfcc-card__head">
+                                    <div>
+                                        <strong t-esc="customer.name"/>
+                                        <p class="rfcc-muted" t-esc="customer.email || customer.phone || 'Coordonnees manquantes'"/>
+                                    </div>
+                                    <span class="rfcc-chip" t-att-data-state="customer.points >= 200 ? 'ready' : customer.points >= 50 ? 'preparing' : 'pending'">
+                                        <t t-esc="customer.points"/> pts
+                                    </span>
+                                </div>
+                                <p class="rfcc-loyalty-tier" t-esc="customerTier(customer.points)"/>
+                                <div class="rfcc-metric-list">
+                                    <div><span>Total depense</span><strong t-esc="formatCompactCurrency(customer.total_spent)"/></div>
+                                    <div><span>Derniere activite</span><strong t-esc="customer.last_activity ? formatDate(customer.last_activity) : 'Non renseignee'"/></div>
+                                </div>
+                                <p class="rfcc-muted" t-if="customer.notes" t-esc="customer.notes"/>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section t-if="state.tab === 'team'" class="rfcc-section">
+                        <div class="rfcc-section__head">
+                            <div>
+                                <span class="rfcc-panel__eyebrow">Ressources humaines</span>
+                                <h2>Equipe et disponibilites</h2>
+                            </div>
+                            <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.selectTab('planning')">Passer au planning</button>
+                        </div>
+                        <div class="rfcc-card-grid">
+                            <article t-foreach="state.payload.employees" t-as="employee" t-key="employee.id" class="rfcc-card rfcc-card--employee">
+                                <div class="rfcc-card__head">
+                                    <div>
+                                        <strong t-esc="employee.name"/>
+                                        <p class="rfcc-muted" t-esc="employee.job_label || 'Equipe'"/>
+                                    </div>
+                                    <span class="rfcc-chip" t-att-data-state="employee.shift_hours >= employee.weekly_hours ? 'ready' : 'pending'">
+                                        <t t-esc="employee.shift_hours.toFixed(1)"/> / <t t-esc="employee.weekly_hours.toFixed(1)"/> h
+                                    </span>
+                                </div>
+                                <p class="rfcc-muted" t-esc="employee.preferred_hours || 'Pas de preference horaire'"/>
+                                <div class="rfcc-availability-row">
+                                    <span t-foreach="[0,1,2,3,4,5,6]" t-as="weekday" t-key="weekday"
+                                        class="rfcc-availability-dot"
+                                        t-att-data-tone="availabilityTone(employee, weekday)">
+                                        <t t-esc="availabilityBadge(employee, weekday)"/>
+                                    </span>
+                                </div>
+                                <p class="rfcc-muted mb-0" t-esc="employee.email || 'Email non renseigne'"/>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section t-if="state.tab === 'planning'" class="rfcc-section">
+                        <div class="rfcc-section__head">
+                            <div>
+                                <span class="rfcc-panel__eyebrow">Pilotage hebdomadaire</span>
+                                <h2>Planning editable</h2>
+                            </div>
+                            <div class="rfcc-inline-actions">
+                                <select class="form-select rfcc-select" t-att-value="state.activeWeekId || ''" t-on-change="(ev) => this.selectWeek(ev)">
+                                    <option t-foreach="state.payload.weeks" t-as="week" t-key="week.id" t-att-value="week.id" t-esc="week.name or week.week_start"/>
+                                </select>
+                                <button class="btn rfcc-btn rfcc-btn--primary" t-on-click="() => this.generateWeek()">Generer</button>
+                                <button class="btn rfcc-btn rfcc-btn--success" t-on-click="() => this.validateWeek()">Valider</button>
+                                <button class="btn rfcc-btn rfcc-btn--ghost" t-on-click="() => this.addShift()">Ajouter un shift</button>
+                            </div>
+                        </div>
+
+                        <div class="rfcc-warning" t-if="currentWeek and currentWeek.warning_text">
+                            <pre t-esc="currentWeek.warning_text"/>
+                        </div>
+
+                        <div class="rfcc-planning-grid">
+                            <article class="rfcc-panel">
+                                <div class="rfcc-panel__head">
+                                    <div>
+                                        <span class="rfcc-panel__eyebrow">Disponibilites</span>
+                                        <h2>Matrice equipe</h2>
+                                    </div>
+                                </div>
+                                <div class="rfcc-table-wrap">
+                                    <table class="table rfcc-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Employe</th>
+                                                <th t-foreach="[0,1,2,3,4,5,6]" t-as="weekday" t-key="weekday" t-esc="weekdayLabel(weekday)"/>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-foreach="state.payload.employees" t-as="employee" t-key="employee.id">
+                                                <td>
+                                                    <strong t-esc="employee.name"/>
+                                                    <div class="rfcc-muted" t-esc="employee.job_label || 'Equipe'"/>
+                                                </td>
+                                                <td t-foreach="[0,1,2,3,4,5,6]" t-as="weekday" t-key="weekday">
+                                                    <select class="form-select form-select-sm"
+                                                        t-att-value="(getAvailability(employee, weekday) || {}).availability || 'unavailable'"
+                                                        t-on-change="(ev) => this.changeAvailability(employee.id, weekday, ev)">
+                                                        <option value="available">Disponible</option>
+                                                        <option value="on_request">Sur demande</option>
+                                                        <option value="unavailable">Indisponible</option>
+                                                    </select>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </article>
+
+                            <article class="rfcc-panel">
+                                <div class="rfcc-panel__head">
+                                    <div>
+                                        <span class="rfcc-panel__eyebrow">Shifts</span>
+                                        <h2>Edition manuelle</h2>
+                                    </div>
+                                </div>
+                                <div class="rfcc-table-wrap">
+                                    <table class="table rfcc-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Date</th>
+                                                <th>Employe</th>
+                                                <th>Role</th>
+                                                <th>Debut</th>
+                                                <th>Fin</th>
+                                                <th>Etat</th>
+                                                <th/>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr t-foreach="state.payload.shifts" t-as="shift" t-key="shift.id">
+                                                <td><input class="form-control form-control-sm" type="date" t-att-value="shift.date" t-on-change="(ev) => this.updateShift(shift.id, 'date', ev)"/></td>
+                                                <td>
+                                                    <select class="form-select form-select-sm" t-att-value="shift.employee_id" t-on-change="(ev) => this.updateShift(shift.id, 'employee_id', ev)">
+                                                        <option t-foreach="state.payload.employees" t-as="employee" t-key="employee.id" t-att-value="employee.id" t-esc="employee.name"/>
+                                                    </select>
+                                                </td>
+                                                <td><input class="form-control form-control-sm" t-att-value="shift.role" t-on-change="(ev) => this.updateShift(shift.id, 'role', ev)"/></td>
+                                                <td><input class="form-control form-control-sm" type="number" step="0.5" t-att-value="shift.start_hour" t-on-change="(ev) => this.updateShift(shift.id, 'start_hour', ev)"/></td>
+                                                <td><input class="form-control form-control-sm" type="number" step="0.5" t-att-value="shift.end_hour" t-on-change="(ev) => this.updateShift(shift.id, 'end_hour', ev)"/></td>
+                                                <td>
+                                                    <select class="form-select form-select-sm" t-att-value="shift.state" t-on-change="(ev) => this.updateShift(shift.id, 'state', ev)">
+                                                        <option value="proposed">Propose</option>
+                                                        <option value="confirmed">Confirme</option>
+                                                    </select>
+                                                </td>
+                                                <td><button class="btn rfcc-btn rfcc-btn--danger rfcc-btn--tiny" t-on-click="() => this.deleteShift(shift.id)">Supprimer</button></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+                </t>
+            </div>
+        </div>
+    </t>
+</templates>

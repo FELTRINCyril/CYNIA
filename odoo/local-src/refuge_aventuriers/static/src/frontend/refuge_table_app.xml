@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="refuge_aventuriers.RefugeTableApp" owl="1">
+        <div class="rfg-front">
+            <div class="rfg-front__hero">
+                <div>
+                    <p class="rfg-front__eyebrow">Commande sur table</p>
+                    <h1 t-esc="props.tableName ? 'Le Refuge des Aventuriers • ' + props.tableName : 'Le Refuge des Aventuriers'"/>
+                    <p>Scannez, composez votre panier, et reglez ensuite au comptoir.</p>
+                </div>
+                <div class="rfg-front__status" t-if="state.successOrderName">
+                    <strong>Commande recue</strong>
+                    <p class="mb-0">Votre commande <span t-esc="state.successOrderName"/> est partie au bar.</p>
+                </div>
+            </div>
+
+            <div t-if="state.loading" class="alert alert-info">Chargement du menu...</div>
+            <div t-else="" class="rfg-front__layout">
+                <div class="rfg-front__menu">
+                    <section class="rfg-front__category" t-foreach="state.categories" t-as="category" t-key="category.name">
+                        <div class="rfg-front__category-head">
+                            <h2 t-esc="category.name"/>
+                        </div>
+                        <div class="rfg-front__products">
+                            <article class="rfg-front__product" t-foreach="category.products" t-as="product" t-key="product.id">
+                                <div>
+                                    <h3 t-esc="product.name"/>
+                                    <p t-if="product.description" t-esc="product.description"/>
+                                </div>
+                                <div class="rfg-front__product-foot">
+                                    <strong t-esc="product.price.toFixed(2) + ' €'"/>
+                                    <div class="btn-group">
+                                        <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.removeProduct(product)">-</button>
+                                        <span class="btn btn-light btn-sm disabled" t-esc="state.cart[product.id] || 0"/>
+                                        <button class="btn btn-dark btn-sm" t-on-click="() => this.addProduct(product)">+</button>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    </section>
+                </div>
+
+                <aside class="rfg-front__cart">
+                    <h2>Panier</h2>
+                    <div t-if="!cartItems.length" class="text-muted">Ajoutez des produits pour commencer.</div>
+                    <ul t-else="" class="list-group list-group-flush mb-3">
+                        <li class="list-group-item px-0 d-flex justify-content-between" t-foreach="cartItems" t-as="item" t-key="item.id">
+                            <span><t t-esc="item.qty"/> x <t t-esc="item.name"/></span>
+                            <strong t-esc="(item.qty * item.price).toFixed(2) + ' €'"/>
+                        </li>
+                    </ul>
+                    <div class="mb-3">
+                        <label class="form-label">Nom</label>
+                        <input class="form-control" t-model="state.customerName" placeholder="Optionnel"/>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Note</label>
+                        <textarea class="form-control" rows="3" t-model="state.note" placeholder="Ex: sans glace"/>
+                    </div>
+                    <div class="rfg-front__total">
+                        <span>Total</span>
+                        <strong t-esc="total.toFixed(2) + ' €'"/>
+                    </div>
+                    <button class="btn btn-dark w-100 mt-3" t-att-disabled="!cartItems.length || state.submitting" t-on-click="submitOrder">
+                        <t t-esc="state.submitting ? 'Envoi...' : 'Passer la commande'"/>
+                    </button>
+                </aside>
+            </div>
+        </div>
+    </t>
+</templates>

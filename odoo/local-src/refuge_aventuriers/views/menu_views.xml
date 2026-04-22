@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_refuge_control_center" model="ir.actions.client">
+        <field name="name">App Refuge</field>
+        <field name="tag">refuge_control_center</field>
+    </record>
+
+    <record id="action_refuge_control_center_window" model="ir.actions.act_url">
+        <field name="name">App Refuge</field>
+        <field name="url">/refuge/app</field>
+        <field name="target">new</field>
+    </record>
+
+    <record id="action_refuge_partners" model="ir.actions.act_window">
+        <field name="name">Clients Refuge</field>
+        <field name="res_model">res.partner</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('refuge_partner_type', '=', 'client')]</field>
+    </record>
+
+    <record id="action_refuge_products" model="ir.actions.act_window">
+        <field name="name">Produits Refuge</field>
+        <field name="res_model">product.template</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('default_code', '!=', 'REFUGE_LOYALTY_REWARD')]</field>
+    </record>
+
+    <record id="action_refuge_employees" model="ir.actions.act_window">
+        <field name="name">Employes</field>
+        <field name="res_model">hr.employee</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_refuge_tables" model="ir.actions.act_window">
+        <field name="name">Tables</field>
+        <field name="res_model">refuge.table</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_refuge_service_orders" model="ir.actions.act_window">
+        <field name="name">Commandes de service</field>
+        <field name="res_model">refuge.service.order</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_refuge_schedule_weeks" model="ir.actions.act_window">
+        <field name="name">Semaines de planning</field>
+        <field name="res_model">refuge.schedule.week</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_refuge_barman_dashboard" model="ir.actions.client">
+        <field name="name">Espace Barman</field>
+        <field name="tag">refuge_barman_dashboard</field>
+    </record>
+
+    <record id="action_refuge_planning_dashboard" model="ir.actions.client">
+        <field name="name">Planning intelligent</field>
+        <field name="tag">refuge_schedule_dashboard</field>
+    </record>
+
+    <menuitem id="menu_refuge_root" name="Refuge des Aventuriers" sequence="5"/>
+    <menuitem id="menu_refuge_app" name="App Refuge" parent="menu_refuge_root" action="action_refuge_control_center_window" sequence="5"/>
+    <menuitem id="menu_refuge_live" name="Exploitation" parent="menu_refuge_root" sequence="10"/>
+    <menuitem id="menu_refuge_data" name="Donnees" parent="menu_refuge_root" sequence="20"/>
+
+    <menuitem id="menu_refuge_barman" name="Espace Barman" parent="menu_refuge_live" action="action_refuge_barman_dashboard" sequence="10"/>
+    <menuitem id="menu_refuge_planning" name="Planning" parent="menu_refuge_live" action="action_refuge_planning_dashboard" sequence="20"/>
+    <menuitem id="menu_refuge_orders" name="Commandes" parent="menu_refuge_live" action="action_refuge_service_orders" sequence="30"/>
+    <menuitem id="menu_refuge_tables" name="Tables" parent="menu_refuge_live" action="action_refuge_tables" sequence="40"/>
+
+    <menuitem id="menu_refuge_products" name="Produits" parent="menu_refuge_data" action="action_refuge_products" sequence="10"/>
+    <menuitem id="menu_refuge_clients" name="Clients" parent="menu_refuge_data" action="action_refuge_partners" sequence="20"/>
+    <menuitem id="menu_refuge_employees" name="Employes" parent="menu_refuge_data" action="action_refuge_employees" sequence="30"/>
+    <menuitem id="menu_refuge_schedules" name="Semaines planning" parent="menu_refuge_data" action="action_refuge_schedule_weeks" sequence="40"/>
+</odoo>

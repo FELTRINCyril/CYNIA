@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="refuge_menu_page" name="Refuge Menu Page">
+        <t t-call="website.layout">
+            <div id="wrap" class="oe_structure">
+                <section class="container py-5">
+                    <div
+                        id="refuge-table-app"
+                        t-att-data-token="table.token if table else ''"
+                        t-att-data-table-name="table.name if table else ''"
+                    />
+                </section>
+            </div>
+        </t>
+    </template>
+</odoo>
