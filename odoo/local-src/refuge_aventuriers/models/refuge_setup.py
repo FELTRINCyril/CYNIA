@@ -66,6 +66,70 @@ class RefugeSetupService(models.AbstractModel):
 
     def _load_workbook_data(self):
         workbook_path = Path(__file__).resolve().parents[2] / "Refuge des Aventuriers - Donnees.xlsx"
+        if not workbook_path.exists():
+            # Keep setup operational when the source file is missing from the repository clone.
+            # Existing data can still be managed, and integrators can later restore the workbook.
+            return {
+                "Produits": [[
+                    "Nom",
+                    "Catégorie",
+                    "Prix de vente (€)",
+                    "Coût (€)",
+                    "Unité de vente",
+                    "Fournisseur",
+                    "Notes",
+                    "Stock minimum",
+                    "Stock actuel",
+                    "Recette / Composition",
+                ]],
+                "Clients": [[
+                    "Prénom",
+                    "Nom",
+                    "Email",
+                    "Téléphone",
+                    "Date 1ère visite",
+                    "Date de naissance",
+                    "Points fidélité",
+                    "Montant total dépensé (€)",
+                    "Notes",
+                ]],
+                "Employés": [[
+                    "Prénom",
+                    "Nom",
+                    "Poste",
+                    "Téléphone",
+                    "Email professionnel",
+                    "Date d'embauche",
+                    "Type de contrat",
+                    "Heures / semaine",
+                    "Heures préférées",
+                ]],
+                "Fournisseurs": [[
+                    "Nom fournisseur",
+                    "Email",
+                    "Téléphone",
+                    "Adresse",
+                    "Ville",
+                    "Pays",
+                    "Conditions de paiement",
+                    "Délai livraison (jours)",
+                ]],
+                "Disponibilités Planning": [
+                    [],
+                    [],
+                    [
+                        "Employé",
+                        "Lundi",
+                        "Mardi",
+                        "Mercredi",
+                        "Jeudi",
+                        "Vendredi",
+                        "Samedi",
+                        "Dimanche",
+                        "Préférence horaire",
+                    ],
+                ],
+            }
         namespace = {
             "main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
             "rels": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",

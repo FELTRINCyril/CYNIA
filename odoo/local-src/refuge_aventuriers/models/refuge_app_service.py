@@ -31,6 +31,7 @@ class RefugeAppService(models.AbstractModel):
         employees = self.env["hr.employee"].sudo().search([], order="name asc")
         weeks = self.env["refuge.schedule.week"].sudo().search([], order="week_start desc", limit=16)
         shifts = current_week.shift_ids.sorted(lambda shift: (shift.date, shift.start_hour, shift.employee_id.name))
+        opening_slots = self.env.company.refuge_opening_slot_ids.sorted(key=lambda slot: (int(slot.weekday), slot.start_hour))
 
         active_order_counts = {
             row["table_id"][0]: row["table_id_count"]
@@ -83,6 +84,16 @@ class RefugeAppService(models.AbstractModel):
                 for week in weeks
             ],
             "current_week": self._serialize_week(current_week),
+            "opening_slots": [
+                {
+                    "id": slot.id,
+                    "weekday": int(slot.weekday),
+                    "label": slot.label,
+                    "start_hour": slot.start_hour,
+                    "end_hour": slot.end_hour,
+                }
+                for slot in opening_slots
+            ],
             "orders": [self._serialize_order(order) for order in orders],
             "tables": [
                 {

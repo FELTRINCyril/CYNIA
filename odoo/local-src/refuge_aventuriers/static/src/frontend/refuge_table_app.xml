@@ -1,5 +1,70 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
+    <t t-name="refuge_aventuriers.RefugeMenuList" owl="1">
+        <div class="rfg-front__menu">
+            <section class="rfg-front__category" t-foreach="props.categories" t-as="category" t-key="category.name">
+                <div class="rfg-front__category-head">
+                    <h2 t-esc="category.name"/>
+                </div>
+                <div class="rfg-front__products">
+                    <article class="rfg-front__product" t-foreach="category.products" t-as="product" t-key="product.id">
+                        <div>
+                            <h3 t-esc="product.name"/>
+                            <p t-if="product.description" t-esc="product.description"/>
+                        </div>
+                        <div class="rfg-front__product-foot">
+                            <strong t-esc="product.price.toFixed(2) + ' €'"/>
+                            <div class="btn-group">
+                                <button class="btn btn-outline-secondary btn-sm" t-on-click="() => props.removeProduct(product)">-</button>
+                                <span class="btn btn-light btn-sm disabled" t-esc="props.cart[product.id] || 0"/>
+                                <button class="btn btn-dark btn-sm" t-on-click="() => props.addProduct(product)">+</button>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+            </section>
+        </div>
+    </t>
+
+    <t t-name="refuge_aventuriers.RefugeCartPanel" owl="1">
+        <aside class="rfg-front__cart">
+            <h2>Panier</h2>
+            <div t-if="!props.cartItems.length" class="text-muted">Ajoutez des produits pour commencer.</div>
+            <ul t-else="" class="list-group list-group-flush mb-3">
+                <li class="list-group-item px-0 d-flex justify-content-between" t-foreach="props.cartItems" t-as="item" t-key="item.id">
+                    <span><t t-esc="item.qty"/> x <t t-esc="item.name"/></span>
+                    <strong t-esc="(item.qty * item.price).toFixed(2) + ' €'"/>
+                </li>
+            </ul>
+            <div class="mb-3">
+                <label class="form-label">Nom</label>
+                <input
+                    class="form-control"
+                    t-att-value="props.customerName"
+                    t-on-input="(ev) => props.setCustomerName(ev.target.value)"
+                    placeholder="Optionnel"
+                />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Note</label>
+                <textarea
+                    class="form-control"
+                    rows="3"
+                    t-att-value="props.note"
+                    t-on-input="(ev) => props.setNote(ev.target.value)"
+                    placeholder="Ex: sans glace"
+                />
+            </div>
+            <div class="rfg-front__total">
+                <span>Total</span>
+                <strong t-esc="props.total.toFixed(2) + ' €'"/>
+            </div>
+            <button class="btn btn-dark w-100 mt-3" t-att-disabled="!props.cartItems.length || props.submitting" t-on-click="props.submitOrder">
+                <t t-esc="props.submitting ? 'Envoi...' : 'Passer la commande'"/>
+            </button>
+        </aside>
+    </t>
+
     <t t-name="refuge_aventuriers.RefugeTableApp" owl="1">
         <div class="rfg-front">
             <div class="rfg-front__hero">
@@ -15,56 +80,24 @@
             </div>
 
             <div t-if="state.loading" class="alert alert-info">Chargement du menu...</div>
+            <div t-elif="state.errorMessage" class="alert alert-danger" t-esc="state.errorMessage"/>
             <div t-else="" class="rfg-front__layout">
-                <div class="rfg-front__menu">
-                    <section class="rfg-front__category" t-foreach="state.categories" t-as="category" t-key="category.name">
-                        <div class="rfg-front__category-head">
-                            <h2 t-esc="category.name"/>
-                        </div>
-                        <div class="rfg-front__products">
-                            <article class="rfg-front__product" t-foreach="category.products" t-as="product" t-key="product.id">
-                                <div>
-                                    <h3 t-esc="product.name"/>
-                                    <p t-if="product.description" t-esc="product.description"/>
-                                </div>
-                                <div class="rfg-front__product-foot">
-                                    <strong t-esc="product.price.toFixed(2) + ' €'"/>
-                                    <div class="btn-group">
-                                        <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.removeProduct(product)">-</button>
-                                        <span class="btn btn-light btn-sm disabled" t-esc="state.cart[product.id] || 0"/>
-                                        <button class="btn btn-dark btn-sm" t-on-click="() => this.addProduct(product)">+</button>
-                                    </div>
-                                </div>
-                            </article>
-                        </div>
-                    </section>
-                </div>
-
-                <aside class="rfg-front__cart">
-                    <h2>Panier</h2>
-                    <div t-if="!cartItems.length" class="text-muted">Ajoutez des produits pour commencer.</div>
-                    <ul t-else="" class="list-group list-group-flush mb-3">
-                        <li class="list-group-item px-0 d-flex justify-content-between" t-foreach="cartItems" t-as="item" t-key="item.id">
-                            <span><t t-esc="item.qty"/> x <t t-esc="item.name"/></span>
-                            <strong t-esc="(item.qty * item.price).toFixed(2) + ' €'"/>
-                        </li>
-                    </ul>
-                    <div class="mb-3">
-                        <label class="form-label">Nom</label>
-                        <input class="form-control" t-model="state.customerName" placeholder="Optionnel"/>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Note</label>
-                        <textarea class="form-control" rows="3" t-model="state.note" placeholder="Ex: sans glace"/>
-                    </div>
-                    <div class="rfg-front__total">
-                        <span>Total</span>
-                        <strong t-esc="total.toFixed(2) + ' €'"/>
-                    </div>
-                    <button class="btn btn-dark w-100 mt-3" t-att-disabled="!cartItems.length || state.submitting" t-on-click="submitOrder">
-                        <t t-esc="state.submitting ? 'Envoi...' : 'Passer la commande'"/>
-                    </button>
-                </aside>
+                <RefugeMenuList
+                    categories="state.categories"
+                    cart="state.cart"
+                    addProduct.bind="addProduct"
+                    removeProduct.bind="removeProduct"
+                />
+                <RefugeCartPanel
+                    cartItems="cartItems"
+                    total="total"
+                    customerName="state.customerName"
+                    note="state.note"
+                    setCustomerName.bind="setCustomerName"
+                    setNote.bind="setNote"
+                    submitting="state.submitting"
+                    submitOrder.bind="submitOrder"
+                />
             </div>
         </div>
     </t>

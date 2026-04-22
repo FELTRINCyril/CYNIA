@@ -10,3 +10,5 @@ odoo/dev_requirements.txt
 
 # local dev composition
 docker-compose.override.yml
+
+odoo/Dockerfile

@@ -27,6 +27,20 @@ class RefugeScheduleWeek(models.Model):
         self.shift_ids.unlink()
         self.write({"state": "draft", "warning_text": False, "uncovered_hours": 0.0})
 
+    def action_open_week_calendar(self):
+        self.ensure_one()
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Calendrier des shifts"),
+            "res_model": "refuge.schedule.shift",
+            "view_mode": "calendar,tree,form",
+            "domain": [("week_id", "=", self.id)],
+            "context": {
+                "default_week_id": self.id,
+            },
+            "target": "current",
+        }
+
     def _generate_schedule(self):
         self.ensure_one()
         employees = self.env["hr.employee"].search([], order="name")
@@ -113,6 +127,7 @@ class RefugeScheduleWeek(models.Model):
         shift_date,
     ):
         candidates = []
+        barman_candidates = []
         for employee in employees:
             duration = shift["end"] - shift["start"]
             if planned_hours[employee.id] + duration > (employee.refuge_weekly_hours or 20.0):
@@ -142,10 +157,12 @@ class RefugeScheduleWeek(models.Model):
             score += max(0, 20 - planned_hours[employee.id])
             if "barman" in (employee.job_id.name or "").lower():
                 score += 5
+                barman_candidates.append({"employee": employee, "score": score})
             candidates.append({"employee": employee, "score": score})
-        if not candidates:
+        scoped_candidates = barman_candidates or candidates
+        if not scoped_candidates:
             return None
-        return sorted(candidates, key=lambda item: (-item["score"], item["employee"].name))[0]
+        return sorted(scoped_candidates, key=lambda item: (-item["score"], item["employee"].name))[0]
 
     def _get_company_opening_slots(self):
         slots = self.env.company.refuge_opening_slot_ids.sorted(key=lambda s: (int(s.weekday), s.start_hour))
@@ -184,6 +201,71 @@ class RefugeScheduleShift(models.Model):
     state = fields.Selection([("proposed", "Propose"), ("confirmed", "Confirme")], default="proposed")
     duration = fields.Float(compute="_compute_duration", store=True)
     display_hours = fields.Char(compute="_compute_display_hours")
+    name = fields.Char(compute="_compute_name", store=True)
+    start_datetime = fields.Datetime(compute="_compute_datetimes", store=True)
+    end_datetime = fields.Datetime(compute="_compute_datetimes", store=True)
+
+    @api.constrains("start_hour", "end_hour")
+    def _check_shift_hours(self):
+        for shift in self:
+            if shift.end_hour <= shift.start_hour:
+                raise UserError(_("L'heure de fin doit etre superieure a l'heure de debut."))
+            if (shift.end_hour - shift.start_hour) > 10.0:
+                raise UserError(_("Un shift ne peut pas depasser 10 heures."))
+
+    @api.constrains("week_id", "employee_id", "date", "start_hour", "end_hour")
+    def _check_employee_rest_between_shifts(self):
+        for shift in self:
+            sibling_shifts = self.search(
+                [
+                    ("id", "!=", shift.id),
+                    ("employee_id", "=", shift.employee_id.id),
+                    ("week_id", "=", shift.week_id.id),
+                ]
+            )
+            current_start = shift._to_absolute_hours(shift.date.weekday(), shift.start_hour)
+            current_end = shift._to_absolute_hours(shift.date.weekday(), shift.end_hour)
+            for sibling in sibling_shifts:
+                sibling_start = sibling._to_absolute_hours(sibling.date.weekday(), sibling.start_hour)
+                sibling_end = sibling._to_absolute_hours(sibling.date.weekday(), sibling.end_hour)
+                # Overlap protection.
+                if not (current_end <= sibling_start or sibling_end <= current_start):
+                    raise UserError(_("Deux shifts d'un meme employe ne peuvent pas se chevaucher."))
+                # Legal rest time.
+                if sibling_end <= current_start and current_start - sibling_end < 11.0:
+                    raise UserError(_("Le repos minimal de 11h entre deux shifts n'est pas respecte."))
+                if current_end <= sibling_start and sibling_start - current_end < 11.0:
+                    raise UserError(_("Le repos minimal de 11h entre deux shifts n'est pas respecte."))
+
+    @api.constrains("week_id", "date", "employee_id", "role")
+    def _check_barman_presence_per_slot(self):
+        for shift in self:
+            if not shift.week_id or not shift.date:
+                continue
+            weekday = str(shift.date.weekday())
+            opening_slot = self.env.company.refuge_opening_slot_ids.filtered(
+                lambda slot: slot.weekday == weekday
+                and abs(slot.start_hour - shift.start_hour) < 0.001
+                and abs(slot.end_hour - shift.end_hour) < 0.001
+            )[:1]
+            if not opening_slot:
+                continue
+            slot_shifts = self.search(
+                [
+                    ("week_id", "=", shift.week_id.id),
+                    ("date", "=", shift.date),
+                    ("start_hour", "=", shift.start_hour),
+                    ("end_hour", "=", shift.end_hour),
+                ]
+            )
+            has_barman = any("barman" in (line.role or "").lower() for line in slot_shifts)
+            if not has_barman:
+                raise UserError(
+                    _(
+                        "Chaque creneau d'ouverture doit contenir au moins un barman. "
+                        "Ajustez le role ou l'affectation du shift."
+                    )
+                )
 
     @api.depends("start_hour", "end_hour")
     def _compute_duration(self):
@@ -195,7 +277,35 @@ class RefugeScheduleShift(models.Model):
         for shift in self:
             shift.display_hours = f"{self._float_to_hour(shift.start_hour)} - {self._float_to_hour(shift.end_hour)}"
 
+    @api.depends("employee_id", "role", "display_hours", "date")
+    def _compute_name(self):
+        for shift in self:
+            employee = shift.employee_id.name or _("Sans employe")
+            role = shift.role or _("Equipe")
+            shift.name = f"{employee} - {role} ({shift.display_hours})"
+
+    @api.depends("date", "start_hour", "end_hour")
+    def _compute_datetimes(self):
+        for shift in self:
+            if not shift.date:
+                shift.start_datetime = False
+                shift.end_datetime = False
+                continue
+            start_hour = int(shift.start_hour) % 24
+            start_minutes = int(round((shift.start_hour % 1) * 60))
+            end_hour = int(shift.end_hour) % 24
+            end_minutes = int(round((shift.end_hour % 1) * 60))
+            start_dt = fields.Datetime.from_string(f"{shift.date} {start_hour:02d}:{start_minutes:02d}:00")
+            end_dt = fields.Datetime.from_string(f"{shift.date} {end_hour:02d}:{end_minutes:02d}:00")
+            if shift.end_hour >= 24.0:
+                end_dt = end_dt + timedelta(days=1)
+            shift.start_datetime = start_dt
+            shift.end_datetime = end_dt
+
     def _float_to_hour(self, value):
         hour = int(value) % 24
         minutes = int(round((value % 1) * 60))
         return time(hour=hour, minute=minutes).strftime("%H:%M")
+
+    def _to_absolute_hours(self, weekday, hour_value):
+        return weekday * 24.0 + hour_value

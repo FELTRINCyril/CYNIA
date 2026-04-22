@@ -10,6 +10,7 @@
                 <button class="btn btn-primary" t-on-click="() => this.loadOrders()">Rafraichir</button>
             </div>
             <div t-if="state.loading" class="alert alert-info">Chargement des commandes...</div>
+            <div t-elif="state.errorMessage" class="alert alert-danger" t-esc="state.errorMessage"/>
             <div t-elif="!state.orders.length" class="alert alert-success">Aucune commande en attente.</div>
             <div t-else="" class="o_refuge_order_grid">
                 <div class="o_refuge_order_card card shadow-sm" t-foreach="state.orders" t-as="order" t-key="order.id">
@@ -26,6 +27,7 @@
                         <div class="text-muted small mb-2">
                             <span t-if="order.table_id">Table <t t-esc="order.table_id[1]"/></span>
                             <span t-if="order.customer_name" class="ms-2"><t t-esc="order.customer_name"/></span>
+                            <span t-if="order.order_datetime" class="ms-2">• <t t-esc="this.formatDateTime(order.order_datetime)"/></span>
                         </div>
                         <ul class="list-group list-group-flush mb-3">
                             <li class="list-group-item px-0 d-flex justify-content-between" t-foreach="state.linesByOrder[order.id] || []" t-as="line" t-key="line.id">
@@ -70,7 +72,22 @@
                 </div>
 
                 <div class="row g-4">
-                    <div class="col-12 col-xl-6">
+                    <div class="col-12">
+                        <div class="btn-group mb-3" role="group" aria-label="Pages planning">
+                            <button class="btn btn-outline-secondary"
+                                    t-att-class="state.panelPage === 'availability' ? 'btn btn-outline-secondary active' : 'btn btn-outline-secondary'"
+                                    t-on-click="() => this.setPanelPage('availability')">
+                                Disponibilites
+                            </button>
+                            <button class="btn btn-outline-secondary"
+                                    t-att-class="state.panelPage === 'calendar' ? 'btn btn-outline-secondary active' : 'btn btn-outline-secondary'"
+                                    t-on-click="() => this.setPanelPage('calendar')">
+                                Calendrier
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="col-12" t-if="state.panelPage === 'availability'">
                         <div class="card shadow-sm">
                             <div class="card-header">
                                 <strong>Disponibilites</strong>
@@ -105,50 +122,104 @@
                         </div>
                     </div>
 
-                    <div class="col-12 col-xl-6">
+                    <div class="col-12" t-if="state.panelPage === 'calendar'">
                         <div class="card shadow-sm">
                             <div class="card-header d-flex justify-content-between align-items-center">
-                                <strong>Shifts</strong>
+                                <strong>Calendrier hebdomadaire</strong>
                                 <button class="btn btn-outline-primary btn-sm" t-on-click="addShift">Ajouter un shift</button>
                             </div>
-                            <div class="card-body table-responsive">
-                                <table class="table table-sm align-middle">
-                                    <thead>
-                                        <tr>
-                                            <th>Date</th>
-                                            <th>Employe</th>
-                                            <th>Role</th>
-                                            <th>Debut</th>
-                                            <th>Fin</th>
-                                            <th>Etat</th>
-                                            <th></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr t-foreach="state.shifts" t-as="shift" t-key="shift.id">
-                                            <td><input class="form-control form-control-sm" type="date" t-att-value="shift.date" t-on-change="(ev) => this.updateShift(shift.id, 'date', ev)"/></td>
-                                            <td>
-                                                <select class="form-select form-select-sm" t-att-value="shift.employee_id[0]" t-on-change="(ev) => this.updateShift(shift.id, 'employee_id', ev)">
-                                                    <option t-foreach="state.employees" t-as="employee" t-key="employee.id" t-att-value="employee.id" t-esc="employee.name"/>
-                                                </select>
-                                            </td>
-                                            <td><input class="form-control form-control-sm" t-att-value="shift.role" t-on-change="(ev) => this.updateShift(shift.id, 'role', ev)"/></td>
-                                            <td><input class="form-control form-control-sm" type="number" step="0.5" t-att-value="shift.start_hour" t-on-change="(ev) => this.updateShift(shift.id, 'start_hour', ev)"/></td>
-                                            <td><input class="form-control form-control-sm" type="number" step="0.5" t-att-value="shift.end_hour" t-on-change="(ev) => this.updateShift(shift.id, 'end_hour', ev)"/></td>
-                                            <td>
-                                                <select class="form-select form-select-sm" t-att-value="shift.state" t-on-change="(ev) => this.updateShift(shift.id, 'state', ev)">
-                                                    <option value="proposed">Propose</option>
-                                                    <option value="confirmed">Confirme</option>
-                                                </select>
-                                            </td>
-                                            <td><button class="btn btn-outline-danger btn-sm" t-on-click="() => this.deleteShift(shift.id)">Supprimer</button></td>
-                                        </tr>
-                                    </tbody>
-                                </table>
+                            <div class="card-body">
+                                <div class="rfg-time-calendar">
+                                    <div class="rfg-time-calendar__head">
+                                        <div class="rfg-time-calendar__corner"/>
+                                        <div class="rfg-time-calendar__day" t-foreach="weekDays" t-as="day" t-key="'head-' + day.date">
+                                            <strong t-esc="day.label"/>
+                                            <span t-if="uncoveredSlotsForDay(day).length" class="badge text-bg-danger">
+                                                <t t-esc="uncoveredSlotsForDay(day).length"/> trou(x)
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="rfg-time-calendar__body">
+                                        <div class="rfg-time-calendar__hours">
+                                            <div class="rfg-time-calendar__hour" t-foreach="calendarHours()" t-as="hour" t-key="'h-' + hour">
+                                                <span t-esc="formatHour(hour)"/>
+                                            </div>
+                                        </div>
+                                        <div class="rfg-time-calendar__days">
+                                            <div class="rfg-time-calendar__column" t-foreach="weekDays" t-as="day" t-key="'col-' + day.date" t-on-click="(ev) => this.onCalendarSlotClick(ev, day)">
+                                                <div class="rfg-time-calendar__gridline" t-foreach="calendarHours()" t-as="hour" t-key="'line-' + day.date + '-' + hour"/>
+                                                <div class="rfg-time-calendar__opening"
+                                                     t-foreach="slotsForWeekday(day.weekday)"
+                                                     t-as="slot"
+                                                     t-key="'open-' + day.date + '-' + slot.id"
+                                                     t-att-style="openingStyle(slot)"
+                                                     t-att-data-status="isSlotCoveredByBarman(day.date, slot) ? 'ok' : 'hole'"/>
+                                                <div class="rfg-time-calendar__event"
+                                                     t-foreach="dayEventsWithLane(day.date)"
+                                                     t-as="shift"
+                                                     t-key="'evt-' + shift.id"
+                                                     t-attf-class="rfg-time-calendar__event {{ shiftColorClass(shift) }}"
+                                                     t-att-style="shiftStyle(shift)"
+                                                     t-on-click="(ev) => this.onEntryClick(ev, shift)">
+                                                    <strong t-esc="shift.employee_id[1]"/>
+                                                    <span t-esc="formatHour(shift.start_hour) + '-' + formatHour(shift.end_hour)"/>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
+
+                <t t-if="state.modal.open">
+                    <div class="rfg-cal-modal-overlay" t-on-click="() => this.closeModal()"/>
+                    <div class="rfg-cal-modal" t-on-click.stop="">
+                        <div class="rfg-cal-modal__header">
+                            <strong t-esc="state.modal.entryId ? 'Modifier le creneau' : 'Nouveau creneau'"/>
+                            <button class="btn btn-sm btn-outline-secondary" t-on-click="() => this.closeModal()">×</button>
+                        </div>
+                        <div class="rfg-cal-modal__body">
+                            <label class="form-label">Employe</label>
+                            <select class="form-select mb-2"
+                                    t-att-value="state.modal.draft.employee_id"
+                                    t-on-change="(ev) => this.setModalField('employee_id', ev.target.value)">
+                                <option value="">Selectionner</option>
+                                <option t-foreach="state.employees" t-as="employee" t-key="employee.id" t-att-value="employee.id" t-esc="employee.name"/>
+                            </select>
+                            <label class="form-label">Role</label>
+                            <input class="form-control mb-2" t-att-value="state.modal.draft.role" t-on-input="(ev) => this.setModalField('role', ev.target.value)"/>
+                            <label class="form-label">Date</label>
+                            <input class="form-control mb-2" type="date" t-att-value="state.modal.draft.date" t-on-change="(ev) => this.setModalField('date', ev.target.value)"/>
+                            <div class="row g-2">
+                                <div class="col">
+                                    <label class="form-label">Debut</label>
+                                    <input class="form-control" type="number" step="0.5" t-att-value="state.modal.draft.start_hour" t-on-change="(ev) => this.setModalField('start_hour', ev.target.value)"/>
+                                </div>
+                                <div class="col">
+                                    <label class="form-label">Fin</label>
+                                    <input class="form-control" type="number" step="0.5" t-att-value="state.modal.draft.end_hour" t-on-change="(ev) => this.setModalField('end_hour', ev.target.value)"/>
+                                </div>
+                            </div>
+                            <label class="form-label mt-2">Etat</label>
+                            <select class="form-select"
+                                    t-att-value="state.modal.draft.state"
+                                    t-on-change="(ev) => this.setModalField('state', ev.target.value)">
+                                <option value="proposed">Propose</option>
+                                <option value="confirmed">Confirme</option>
+                            </select>
+                        </div>
+                        <div class="rfg-cal-modal__footer">
+                            <button class="btn btn-outline-secondary" t-on-click="() => this.closeModal()">Annuler</button>
+                            <button class="btn btn-primary" t-att-disabled="state.modal.saving" t-on-click="() => this.saveModal()">Enregistrer</button>
+                            <button class="btn btn-outline-danger"
+                                    t-if="state.modal.entryId"
+                                    t-att-disabled="state.modal.saving"
+                                    t-on-click="() => this.deleteModal()">Supprimer</button>
+                        </div>
+                    </div>
+                </t>
             </t>
         </div>
     </t>

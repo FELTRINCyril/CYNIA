@@ -12,6 +12,8 @@
                 <field name="order_datetime"/>
                 <field name="amount_total"/>
                 <field name="state"/>
+                <field name="pos_sync_state" optional="show"/>
+                <field name="pos_order_id" optional="show"/>
             </tree>
         </field>
     </record>
@@ -25,6 +27,7 @@
                     <button name="action_set_preparing" type="object" string="En preparation" class="btn-primary" invisible="state != 'pending'"/>
                     <button name="action_set_ready" type="object" string="Prete" class="btn-success" invisible="state not in ['pending', 'preparing']"/>
                     <button name="action_cancel" type="object" string="Annuler" invisible="state == 'cancelled'"/>
+                    <button name="action_sync_to_pos" type="object" string="Synchroniser POS" class="btn-secondary" invisible="source != 'table' or pos_order_id"/>
                     <field name="state" widget="statusbar" statusbar_visible="pending,preparing,ready,cancelled"/>
                 </header>
                 <sheet>
@@ -38,6 +41,8 @@
                         <group>
                             <field name="partner_id"/>
                             <field name="pos_order_id"/>
+                            <field name="pos_sync_state" readonly="1"/>
+                            <field name="pos_sync_note" readonly="1"/>
                             <field name="order_datetime"/>
                             <field name="amount_total" readonly="1"/>
                         </group>

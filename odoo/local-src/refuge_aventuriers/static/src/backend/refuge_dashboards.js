@@ -15,6 +15,7 @@ class RefugeBarmanDashboard extends Component {
             loading: true,
             orders: [],
             linesByOrder: {},
+            errorMessage: null,
         });
         onWillStart(() => this.loadOrders());
         this._poll = setInterval(() => this.loadOrders(true), 5000);
@@ -25,27 +26,33 @@ class RefugeBarmanDashboard extends Component {
         if (!silent) {
             this.state.loading = true;
         }
-        const orders = await this.orm.searchRead(
-            "refuge.service.order",
-            [["state", "!=", "cancelled"]],
-            ["name", "source", "table_id", "customer_name", "order_datetime", "amount_total", "state", "line_ids"]
-        );
-        const lineIds = orders.flatMap((order) => order.line_ids);
-        const lines = lineIds.length
-            ? await this.orm.searchRead(
-                  "refuge.service.order.line",
-                  [["id", "in", lineIds]],
-                  ["order_id", "product_id", "qty", "subtotal"]
-              )
-            : [];
-        const linesByOrder = {};
-        for (const line of lines) {
-            const orderId = line.order_id[0];
-            linesByOrder[orderId] ||= [];
-            linesByOrder[orderId].push(line);
+        this.state.errorMessage = null;
+        try {
+            const orders = await this.orm.searchRead(
+                "refuge.service.order",
+                [["state", "!=", "cancelled"]],
+                ["name", "source", "table_id", "customer_name", "order_datetime", "amount_total", "state", "line_ids"]
+            );
+            const lineIds = orders.flatMap((order) => order.line_ids);
+            const lines = lineIds.length
+                ? await this.orm.searchRead(
+                      "refuge.service.order.line",
+                      [["id", "in", lineIds]],
+                      ["order_id", "product_id", "qty", "subtotal"]
+                  )
+                : [];
+            const linesByOrder = {};
+            for (const line of lines) {
+                const orderId = line.order_id[0];
+                linesByOrder[orderId] ||= [];
+                linesByOrder[orderId].push(line);
+            }
+            this.state.orders = orders;
+            this.state.linesByOrder = linesByOrder;
+        } catch (_error) {
+            this.state.errorMessage =
+                "Impossible de recuperer les commandes. Verifiez la connexion puis reessayez.";
         }
-        this.state.orders = orders;
-        this.state.linesByOrder = linesByOrder;
         this.state.loading = false;
     }
 
@@ -53,6 +60,16 @@ class RefugeBarmanDashboard extends Component {
         await this.orm.call("refuge.service.order", methodName, [[order.id]]);
         await this.loadOrders(true);
         this.notification.add(_t("Commande mise a jour."), { type: "success" });
+    }
+
+    formatDateTime(value) {
+        if (!value) {
+            return "";
+        }
+        return new Intl.DateTimeFormat("fr-FR", {
+            dateStyle: "short",
+            timeStyle: "short",
+        }).format(new Date(value));
     }
 }
 
@@ -70,6 +87,22 @@ class RefugeScheduleDashboard extends Component {
             employees: [],
             shifts: [],
             availabilities: [],
+            openingSlots: [],
+            panelPage: "availability",
+            modal: {
+                open: false,
+                saving: false,
+                confirmDelete: false,
+                entryId: null,
+                draft: {
+                    employee_id: "",
+                    role: "",
+                    date: "",
+                    start_hour: 10,
+                    end_hour: 11,
+                    state: "proposed",
+                },
+            },
         });
         onWillStart(() => this.loadData());
     }
@@ -111,6 +144,12 @@ class RefugeScheduleDashboard extends Component {
             ["employee_id", "weekday", "availability", "preferred_start", "preferred_end", "note"],
             { order: "employee_id, weekday" }
         );
+        this.state.openingSlots = await this.orm.searchRead(
+            "refuge.company.opening.slot",
+            [],
+            ["weekday", "label", "start_hour", "end_hour"],
+            { order: "weekday asc, start_hour asc" }
+        );
         this.state.shifts = this.state.activeWeekId
             ? await this.orm.searchRead(
                   "refuge.schedule.shift",
@@ -119,6 +158,132 @@ class RefugeScheduleDashboard extends Component {
                   { order: "date asc, start_hour asc" }
               )
             : [];
+    }
+
+    get weekDays() {
+        if (!this.state.activeWeek?.week_start) {
+            return [];
+        }
+        const monday = new Date(`${this.state.activeWeek.week_start}T00:00:00`);
+        return [0, 1, 2, 3, 4, 5, 6].map((offset) => {
+            const current = new Date(monday);
+            current.setDate(monday.getDate() + offset);
+            return {
+                weekday: (offset + 1) % 7,
+                date: current.toISOString().slice(0, 10),
+                label: new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }).format(
+                    current
+                ),
+            };
+        });
+    }
+
+    slotsForWeekday(weekday) {
+        return (this.state.openingSlots || []).filter((slot) => Number(slot.weekday) === Number(weekday));
+    }
+
+    shiftsForDay(date) {
+        return (this.state.shifts || []).filter((shift) => shift.date === date);
+    }
+
+    dayEventsWithLane(date) {
+        const events = this.shiftsForDay(date)
+            .slice()
+            .sort((a, b) => (a.start_hour - b.start_hour) || (a.end_hour - b.end_hour) || (a.id - b.id));
+        const laneEnd = [];
+        const withLane = [];
+        for (const event of events) {
+            let lane = laneEnd.findIndex((endHour) => endHour <= event.start_hour);
+            if (lane === -1) {
+                lane = laneEnd.length;
+                laneEnd.push(event.end_hour);
+            } else {
+                laneEnd[lane] = event.end_hour;
+            }
+            withLane.push({ ...event, _lane: lane, _laneCount: Math.max(laneEnd.length, 1) });
+        }
+        return withLane;
+    }
+
+    calendarHours() {
+        const hours = [];
+        for (let hour = 10; hour <= 25; hour += 1) {
+            hours.push(hour);
+        }
+        return hours;
+    }
+
+    shiftStyle(shift) {
+        const pxPerHour = 44;
+        const top = (shift.start_hour - 10) * pxPerHour;
+        const height = Math.max((shift.end_hour - shift.start_hour) * pxPerHour, 22);
+        const laneCount = shift._laneCount || 1;
+        const lane = shift._lane || 0;
+        const colWidth = 100 / laneCount;
+        const leftPercent = lane * colWidth;
+        return `top:${top}px;height:${height}px;left:calc(${leftPercent}% + 4px);width:calc(${colWidth}% - 8px);`;
+    }
+
+    shiftColorClass(shift) {
+        const colors = [
+            "rfg-time-calendar__event--blue",
+            "rfg-time-calendar__event--green",
+            "rfg-time-calendar__event--orange",
+            "rfg-time-calendar__event--purple",
+            "rfg-time-calendar__event--teal",
+        ];
+        const idx = ((shift.employee_id && shift.employee_id[0]) || shift.id || 0) % colors.length;
+        return colors[idx];
+    }
+
+    openingStyle(slot) {
+        const pxPerHour = 44;
+        const top = (slot.start_hour - 10) * pxPerHour;
+        const height = Math.max((slot.end_hour - slot.start_hour) * pxPerHour, 12);
+        return `top:${top}px;height:${height}px;`;
+    }
+
+    isSlotCoveredByBarman(date, slot) {
+        return this.shiftsForDay(date).some(
+            (shift) =>
+                shift.start_hour <= slot.start_hour &&
+                shift.end_hour >= slot.end_hour &&
+                (shift.role || "").toLowerCase().includes("barman")
+        );
+    }
+
+    uncoveredSlotsForDay(day) {
+        return this.slotsForWeekday(day.weekday).filter((slot) => !this.isSlotCoveredByBarman(day.date, slot));
+    }
+
+    onCalendarSlotClick(ev, day) {
+        if (!this.state.employees.length) {
+            return;
+        }
+        const container = ev.currentTarget.getBoundingClientRect();
+        const relativeY = Math.max(0, Math.min(ev.clientY - container.top, container.height));
+        const totalMinutes = ((relativeY / container.height) * (25 - 10) * 60);
+        const rounded = Math.round(totalMinutes / 30) * 30;
+        const startHour = 10 + (rounded / 60);
+        const endHour = Math.min(startHour + 1, 25);
+        const preferredBarman = this.state.employees.find((employee) =>
+            ((employee.job_id && employee.job_id[1]) || "").toLowerCase().includes("barman")
+        );
+        const targetEmployee = preferredBarman || this.state.employees[0];
+        this.openModal(null, {
+            employee_id: String(targetEmployee.id),
+            role: (targetEmployee.job_id && targetEmployee.job_id[1]) || "Equipe",
+            date: day.date,
+            start_hour: startHour,
+            end_hour: endHour,
+            state: "proposed",
+        });
+    }
+
+    formatHour(value) {
+        const hour = Math.floor(value) % 24;
+        const minutes = Math.round((value % 1) * 60);
+        return `${String(hour).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
     }
 
     getMondayString() {
@@ -183,20 +348,21 @@ class RefugeScheduleDashboard extends Component {
     }
 
     async addShift() {
-        if (!this.state.employees.length || !this.state.activeWeek) {
+        if (!this.state.employees.length || !this.state.activeWeek?.week_start) {
             return;
         }
-        await this.orm.create("refuge.schedule.shift", [
-            {
-                week_id: this.state.activeWeekId,
-                employee_id: this.state.employees[0].id,
-                date: this.state.activeWeek.week_start,
-                role: (this.state.employees[0].job_id && this.state.employees[0].job_id[1]) || "Equipe",
-                start_hour: 10,
-                end_hour: 17.5,
-            },
-        ]);
-        await this.loadWeekContext();
+        const preferredBarman = this.state.employees.find((employee) =>
+            ((employee.job_id && employee.job_id[1]) || "").toLowerCase().includes("barman")
+        );
+        const targetEmployee = preferredBarman || this.state.employees[0];
+        this.openModal(null, {
+            employee_id: String(targetEmployee.id),
+            role: (targetEmployee.job_id && targetEmployee.job_id[1]) || "Equipe",
+            date: this.state.activeWeek.week_start,
+            start_hour: 10,
+            end_hour: 11,
+            state: "proposed",
+        });
     }
 
     async updateShift(shiftId, fieldName, event) {
@@ -212,6 +378,89 @@ class RefugeScheduleDashboard extends Component {
     async deleteShift(shiftId) {
         await this.orm.unlink("refuge.schedule.shift", [shiftId]);
         await this.loadWeekContext();
+    }
+
+    openModal(entry, draft) {
+        const baseDraft = draft || {
+            employee_id: entry?.employee_id ? String(entry.employee_id[0]) : "",
+            role: entry?.role || "",
+            date: entry?.date || this.state.activeWeek?.week_start || "",
+            start_hour: entry?.start_hour ?? 10,
+            end_hour: entry?.end_hour ?? 11,
+            state: entry?.state || "proposed",
+        };
+        this.state.modal = {
+            open: true,
+            saving: false,
+            confirmDelete: false,
+            entryId: entry?.id || null,
+            draft: baseDraft,
+        };
+    }
+
+    onEntryClick(ev, shift) {
+        ev.stopPropagation();
+        this.openModal(shift);
+    }
+
+    closeModal() {
+        if (this.state.modal.saving) {
+            return;
+        }
+        this.state.modal.open = false;
+    }
+
+    setModalField(field, value) {
+        this.state.modal.draft[field] = value;
+    }
+
+    setPanelPage(page) {
+        this.state.panelPage = page;
+    }
+
+    async saveModal() {
+        if (this.state.modal.saving || !this.state.activeWeekId) {
+            return;
+        }
+        const draft = this.state.modal.draft;
+        if (!draft.employee_id || !draft.date) {
+            return;
+        }
+        this.state.modal.saving = true;
+        try {
+            const values = {
+                week_id: this.state.activeWeekId,
+                employee_id: Number(draft.employee_id),
+                role: draft.role || "Equipe",
+                date: draft.date,
+                start_hour: Number(draft.start_hour),
+                end_hour: Number(draft.end_hour),
+                state: draft.state || "proposed",
+            };
+            if (this.state.modal.entryId) {
+                await this.orm.write("refuge.schedule.shift", [this.state.modal.entryId], values);
+            } else {
+                await this.orm.create("refuge.schedule.shift", [values]);
+            }
+            this.state.modal.open = false;
+            await this.loadWeekContext();
+        } finally {
+            this.state.modal.saving = false;
+        }
+    }
+
+    async deleteModal() {
+        if (!this.state.modal.entryId || this.state.modal.saving) {
+            return;
+        }
+        this.state.modal.saving = true;
+        try {
+            await this.orm.unlink("refuge.schedule.shift", [this.state.modal.entryId]);
+            this.state.modal.open = false;
+            await this.loadWeekContext();
+        } finally {
+            this.state.modal.saving = false;
+        }
     }
 }
 
