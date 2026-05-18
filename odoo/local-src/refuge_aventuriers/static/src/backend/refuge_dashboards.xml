@@ -1,223 +1,216 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="refuge_aventuriers.RefugeBarmanDashboard" owl="1">
-        <div class="o_refuge_board p-4">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="rfg-dash">
+            <header class="rfg-dash__header">
                 <div>
-                    <h1 class="mb-1">Espace barman</h1>
-                    <p class="text-muted mb-0">Commandes table et POS visibles en temps reel.</p>
+                    <span class="rfg-dash__eyebrow">Service</span>
+                    <h1>Espace barman</h1>
+                    <p>Commandes table et POS en temps reel.</p>
                 </div>
-                <button class="btn btn-primary" t-on-click="() => this.loadOrders()">Rafraichir</button>
-            </div>
-            <div t-if="state.loading" class="alert alert-info">Chargement des commandes...</div>
-            <div t-elif="state.errorMessage" class="alert alert-danger" t-esc="state.errorMessage"/>
-            <div t-elif="!state.orders.length" class="alert alert-success">Aucune commande en attente.</div>
-            <div t-else="" class="o_refuge_order_grid">
-                <div class="o_refuge_order_card card shadow-sm" t-foreach="state.orders" t-as="order" t-key="order.id">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between align-items-start mb-2">
-                            <div>
-                                <span class="badge text-bg-dark me-2" t-esc="order.name"/>
-                                <span class="badge text-bg-secondary" t-esc="order.source"/>
-                            </div>
-                            <span class="badge" t-attf-class="badge {{ order.state === 'ready' ? 'text-bg-success' : order.state === 'preparing' ? 'text-bg-warning' : 'text-bg-primary' }}">
-                                <t t-esc="order.state"/>
-                            </span>
+                <button type="button" class="rfg-dash__btn rfg-dash__btn--primary" t-on-click="() => this.loadOrders()">
+                    <i class="fa fa-rotate-right"/> Rafraichir
+                </button>
+            </header>
+
+            <div t-if="state.loading" class="rfg-dash__alert rfg-dash__alert--info">Chargement des commandes...</div>
+            <div t-elif="state.errorMessage" class="rfg-dash__alert rfg-dash__alert--danger" t-esc="state.errorMessage"/>
+            <div t-elif="!state.orders.length" class="rfg-dash__alert rfg-dash__alert--success">Aucune commande en attente.</div>
+            <div t-else="" class="rfg-dash__grid">
+                <article class="rfg-dash__card" t-foreach="state.orders" t-as="order" t-key="order.id">
+                    <div class="rfg-dash__card-head">
+                        <div>
+                            <strong t-esc="order.name"/>
+                            <span class="rfg-dash__tag" t-esc="order.source"/>
                         </div>
-                        <div class="text-muted small mb-2">
-                            <span t-if="order.table_id">Table <t t-esc="order.table_id[1]"/></span>
-                            <span t-if="order.customer_name" class="ms-2"><t t-esc="order.customer_name"/></span>
-                            <span t-if="order.order_datetime" class="ms-2">• <t t-esc="this.formatDateTime(order.order_datetime)"/></span>
-                        </div>
-                        <ul class="list-group list-group-flush mb-3">
-                            <li class="list-group-item px-0 d-flex justify-content-between" t-foreach="state.linesByOrder[order.id] || []" t-as="line" t-key="line.id">
-                                <span><t t-esc="line.qty"/> x <t t-esc="line.product_id[1]"/></span>
-                                <span t-esc="line.subtotal.toFixed(2) + ' €'"/>
-                            </li>
-                        </ul>
-                        <div class="d-flex justify-content-between align-items-center">
-                            <strong t-esc="order.amount_total.toFixed(2) + ' €'"/>
-                            <div class="btn-group">
-                                <button class="btn btn-outline-primary btn-sm" t-if="order.state === 'pending'" t-on-click="() => this.setState(order, 'action_set_preparing')">Preparation</button>
-                                <button class="btn btn-outline-success btn-sm" t-if="order.state !== 'ready'" t-on-click="() => this.setState(order, 'action_set_ready')">Prete</button>
-                            </div>
+                        <span class="rfg-dash__status" t-att-data-state="order.state" t-esc="order.state"/>
+                    </div>
+                    <p class="rfg-dash__meta">
+                        <t t-if="order.table_id">Table <t t-esc="order.table_id[1]"/></t>
+                        <t t-if="order.customer_name"> · <t t-esc="order.customer_name"/></t>
+                        <t t-if="order.order_datetime"> · <t t-esc="this.formatDateTime(order.order_datetime)"/></t>
+                    </p>
+                    <ul class="rfg-dash__lines">
+                        <li t-foreach="state.linesByOrder[order.id] || []" t-as="line" t-key="line.id">
+                            <span><t t-esc="line.qty"/> × <t t-esc="line.product_id[1]"/></span>
+                            <strong t-esc="line.subtotal.toFixed(2) + ' €'"/>
+                        </li>
+                    </ul>
+                    <div class="rfg-dash__card-foot">
+                        <strong t-esc="order.amount_total.toFixed(2) + ' €'"/>
+                        <div class="rfg-dash__actions">
+                            <button type="button" class="rfg-dash__btn rfg-dash__btn--primary rfg-dash__btn--sm" t-if="order.state === 'pending'" t-on-click="() => this.setState(order, 'action_set_preparing')">Preparer</button>
+                            <button type="button" class="rfg-dash__btn rfg-dash__btn--success rfg-dash__btn--sm" t-if="order.state !== 'ready'" t-on-click="() => this.setState(order, 'action_set_ready')">Prete</button>
                         </div>
                     </div>
-                </div>
+                </article>
             </div>
         </div>
     </t>
 
     <t t-name="refuge_aventuriers.RefugeScheduleDashboard" owl="1">
-        <div class="o_refuge_board p-4">
-            <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="rfg-dash rfg-dash--planning">
+            <header class="rfg-dash__header">
                 <div>
-                    <h1 class="mb-1">Planning intelligent</h1>
-                    <p class="text-muted mb-0">Disponibilites, proposition automatique et ajustements manuels.</p>
+                    <span class="rfg-dash__eyebrow">RH</span>
+                    <h1>Planning</h1>
+                    <p>Disponibilites, generation automatique et edition rapide.</p>
                 </div>
-                <div class="d-flex gap-2">
-                    <select class="form-select" t-att-value="state.activeWeekId || ''" t-on-change="selectWeek">
+                <div class="rfg-dash__toolbar">
+                    <button type="button" class="rfg-dash__btn rfg-dash__btn--ghost rfg-dash__btn--sm" t-on-click="() => this.jumpWeek(-1)">
+                        <i class="fa fa-chevron-left"/>
+                    </button>
+                    <button type="button" class="rfg-dash__btn rfg-dash__btn--ghost rfg-dash__btn--sm" t-on-click="() => this.goToCurrentWeek()">Aujourd'hui</button>
+                    <button type="button" class="rfg-dash__btn rfg-dash__btn--ghost rfg-dash__btn--sm" t-on-click="() => this.jumpWeek(1)">
+                        <i class="fa fa-chevron-right"/>
+                    </button>
+                    <select class="rfg-dash__select" t-att-value="state.activeWeekId || ''" t-on-change="selectWeek">
                         <option t-foreach="state.weeks" t-as="week" t-key="week.id" t-att-value="week.id" t-esc="week.name or week.week_start"/>
                     </select>
-                    <button class="btn btn-outline-secondary" t-on-click="createWeek">Nouvelle semaine</button>
-                    <button class="btn btn-primary" t-on-click="generateWeek">Generer</button>
-                    <button class="btn btn-success" t-on-click="validateWeek">Valider</button>
+                    <button type="button" class="rfg-dash__btn rfg-dash__btn--ghost rfg-dash__btn--sm" t-on-click="createWeek">Nouvelle semaine</button>
+                    <button type="button" class="rfg-dash__btn rfg-dash__btn--primary rfg-dash__btn--sm" t-on-click="generateWeek">Generer</button>
+                    <button type="button" class="rfg-dash__btn rfg-dash__btn--success rfg-dash__btn--sm" t-on-click="validateWeek">Valider</button>
                 </div>
-            </div>
+            </header>
 
-            <div t-if="state.loading" class="alert alert-info">Chargement du planning...</div>
+            <div t-if="state.loading" class="rfg-dash__alert rfg-dash__alert--info">Chargement du planning...</div>
             <t t-else="">
-                <div class="alert alert-warning" t-if="state.activeWeek and state.activeWeek.warning_text">
-                    <pre class="mb-0"><t t-esc="state.activeWeek.warning_text"/></pre>
+                <div class="rfg-dash__alert rfg-dash__alert--warning" t-if="state.activeWeek and state.activeWeek.warning_text">
+                    <pre t-esc="state.activeWeek.warning_text"/>
                 </div>
 
-                <div class="row g-4">
-                    <div class="col-12">
-                        <div class="btn-group mb-3" role="group" aria-label="Pages planning">
-                            <button class="btn btn-outline-secondary"
-                                    t-att-class="state.panelPage === 'availability' ? 'btn btn-outline-secondary active' : 'btn btn-outline-secondary'"
-                                    t-on-click="() => this.setPanelPage('availability')">
-                                Disponibilites
-                            </button>
-                            <button class="btn btn-outline-secondary"
-                                    t-att-class="state.panelPage === 'calendar' ? 'btn btn-outline-secondary active' : 'btn btn-outline-secondary'"
-                                    t-on-click="() => this.setPanelPage('calendar')">
-                                Calendrier
-                            </button>
-                        </div>
-                    </div>
+                <div class="rfg-dash__segment">
+                    <button type="button" class="rfg-dash__segment-btn" t-att-class="state.panelPage === 'availability' ? 'rfg-dash__segment-btn is-active' : 'rfg-dash__segment-btn'" t-on-click="() => this.setPanelPage('availability')">Disponibilites</button>
+                    <button type="button" class="rfg-dash__segment-btn" t-att-class="state.panelPage === 'calendar' ? 'rfg-dash__segment-btn is-active' : 'rfg-dash__segment-btn'" t-on-click="() => this.setPanelPage('calendar')">Calendrier</button>
+                </div>
 
-                    <div class="col-12" t-if="state.panelPage === 'availability'">
-                        <div class="card shadow-sm">
-                            <div class="card-header">
-                                <strong>Disponibilites</strong>
-                            </div>
-                            <div class="card-body table-responsive">
-                                <table class="table table-sm align-middle">
-                                    <thead>
-                                        <tr>
-                                            <th>Employe</th>
-                                            <th t-foreach="[1,2,3,4,5,6,0]" t-as="weekday" t-key="weekday" t-esc="weekdayLabel(weekday)"/>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr t-foreach="state.employees" t-as="employee" t-key="employee.id">
-                                            <td>
-                                                <div class="fw-semibold" t-esc="employee.name"/>
-                                                <div class="small text-muted" t-esc="((employee.job_id &amp;&amp; employee.job_id[1]) || '') + ' • ' + employee.refuge_weekly_hours + ' h'"/>
-                                            </td>
-                                            <td t-foreach="[1,2,3,4,5,6,0]" t-as="weekday" t-key="weekday">
-                                                <select class="form-select form-select-sm"
-                                                    t-att-value="(getAvailability(employee.id, weekday) || {}).availability || 'unavailable'"
-                                                    t-on-change="(ev) => this.changeAvailability(employee.id, weekday, ev)">
-                                                    <option value="available">O</option>
-                                                    <option value="on_request">~</option>
-                                                    <option value="unavailable">X</option>
-                                                </select>
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </table>
+                <article class="rfg-dash__panel" t-if="state.panelPage === 'availability'">
+                    <h2>Matrice disponibilites</h2>
+                    <div class="rfg-dash__table-wrap">
+                        <table class="rfg-dash__table">
+                            <thead>
+                                <tr>
+                                    <th>Employe</th>
+                                    <th t-foreach="[1,2,3,4,5,6,0]" t-as="weekday" t-key="weekday" t-esc="weekdayLabel(weekday)"/>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="state.employees" t-as="employee" t-key="employee.id">
+                                    <td>
+                                        <strong t-esc="employee.name"/>
+                                        <span class="rfg-dash__meta" t-esc="((employee.job_id &amp;&amp; employee.job_id[1]) || '') + ' · ' + employee.refuge_weekly_hours + ' h'"/>
+                                    </td>
+                                    <td t-foreach="[1,2,3,4,5,6,0]" t-as="weekday" t-key="weekday">
+                                        <select class="rfg-dash__select rfg-dash__select--sm"
+                                            t-att-value="(getAvailability(employee.id, weekday) || {}).availability || 'unavailable'"
+                                            t-on-change="(ev) => this.changeAvailability(employee.id, weekday, ev)">
+                                            <option value="available">O</option>
+                                            <option value="on_request">~</option>
+                                            <option value="unavailable">X</option>
+                                        </select>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </article>
+
+                <article class="rfg-dash__panel" t-if="state.panelPage === 'calendar'">
+                    <div class="rfg-dash__panel-head">
+                        <h2>Calendrier hebdomadaire</h2>
+                        <button type="button" class="rfg-dash__btn rfg-dash__btn--primary rfg-dash__btn--sm" t-on-click="addShift">+ Shift</button>
+                    </div>
+                    <div class="rfg-calendar">
+                        <div class="rfg-calendar__head">
+                            <div class="rfg-calendar__corner"/>
+                            <div class="rfg-calendar__day" t-foreach="weekDays" t-as="day" t-key="'head-' + day.date">
+                                <strong t-esc="day.label"/>
                             </div>
                         </div>
-                    </div>
-
-                    <div class="col-12" t-if="state.panelPage === 'calendar'">
-                        <div class="card shadow-sm">
-                            <div class="card-header d-flex justify-content-between align-items-center">
-                                <strong>Calendrier hebdomadaire</strong>
-                                <button class="btn btn-outline-primary btn-sm" t-on-click="addShift">Ajouter un shift</button>
+                        <div class="rfg-calendar__body">
+                            <div class="rfg-calendar__hours">
+                                <div class="rfg-calendar__hour" t-foreach="calendarHours()" t-as="hour" t-key="'h-' + hour">
+                                    <span t-esc="formatHour(hour)"/>
+                                </div>
                             </div>
-                            <div class="card-body">
-                                <div class="rfg-time-calendar">
-                                    <div class="rfg-time-calendar__head">
-                                        <div class="rfg-time-calendar__corner"/>
-                                        <div class="rfg-time-calendar__day" t-foreach="weekDays" t-as="day" t-key="'head-' + day.date">
-                                            <strong t-esc="day.label"/>
-                                            <span t-if="uncoveredSlotsForDay(day).length" class="badge text-bg-danger">
-                                                <t t-esc="uncoveredSlotsForDay(day).length"/> trou(x)
-                                            </span>
-                                        </div>
-                                    </div>
-                                    <div class="rfg-time-calendar__body">
-                                        <div class="rfg-time-calendar__hours">
-                                            <div class="rfg-time-calendar__hour" t-foreach="calendarHours()" t-as="hour" t-key="'h-' + hour">
-                                                <span t-esc="formatHour(hour)"/>
-                                            </div>
-                                        </div>
-                                        <div class="rfg-time-calendar__days">
-                                            <div class="rfg-time-calendar__column" t-foreach="weekDays" t-as="day" t-key="'col-' + day.date" t-on-click="(ev) => this.onCalendarSlotClick(ev, day)">
-                                                <div class="rfg-time-calendar__gridline" t-foreach="calendarHours()" t-as="hour" t-key="'line-' + day.date + '-' + hour"/>
-                                                <div class="rfg-time-calendar__opening"
-                                                     t-foreach="slotsForWeekday(day.weekday)"
-                                                     t-as="slot"
-                                                     t-key="'open-' + day.date + '-' + slot.id"
-                                                     t-att-style="openingStyle(slot)"
-                                                     t-att-data-status="isSlotCoveredByBarman(day.date, slot) ? 'ok' : 'hole'"/>
-                                                <div class="rfg-time-calendar__event"
-                                                     t-foreach="dayEventsWithLane(day.date)"
-                                                     t-as="shift"
-                                                     t-key="'evt-' + shift.id"
-                                                     t-attf-class="rfg-time-calendar__event {{ shiftColorClass(shift) }}"
-                                                     t-att-style="shiftStyle(shift)"
-                                                     t-on-click="(ev) => this.onEntryClick(ev, shift)">
-                                                    <strong t-esc="shift.employee_id[1]"/>
-                                                    <span t-esc="formatHour(shift.start_hour) + '-' + formatHour(shift.end_hour)"/>
-                                                </div>
-                                            </div>
-                                        </div>
+                            <div class="rfg-calendar__days">
+                                <div class="rfg-calendar__col"
+                                     t-foreach="weekDays"
+                                     t-as="day"
+                                     t-key="'col-' + day.date"
+                                     t-on-click="(ev) => this.onCalendarSlotClick(ev, day)"
+                                     t-on-dragover="(ev) => this.onColumnDragOver(ev)"
+                                     t-on-drop="(ev) => this.onColumnDrop(ev, day)">
+                                    <div class="rfg-calendar__line" t-foreach="calendarHours()" t-as="hour" t-key="'line-' + day.date + '-' + hour"/>
+                                    <div class="rfg-calendar__slot"
+                                         t-foreach="slotsForWeekday(day.weekday)"
+                                         t-as="slot"
+                                         t-key="'open-' + day.date + '-' + slot.id"
+                                         t-att-style="openingStyle(slot)"
+                                         t-att-data-status="isSlotCoveredByBarman(day.date, slot) ? 'ok' : 'hole'"/>
+                                    <div class="rfg-calendar__event"
+                                         t-foreach="dayEventsWithLane(day.date)"
+                                         t-as="shift"
+                                         t-key="'evt-' + shift.id"
+                                         t-attf-class="rfg-calendar__event {{ shiftColorClass(shift) }}"
+                                         t-att-style="shiftStyle(shift)"
+                                         draggable="true"
+                                         t-on-dragstart="(ev) => this.onEntryDragStart(ev, shift)"
+                                         t-on-click="(ev) => this.onEntryClick(ev, shift)">
+                                        <strong t-esc="shift.employee_id[1]"/>
+                                        <span t-esc="formatHour(shift.start_hour) + ' – ' + formatHour(shift.end_hour)"/>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                </div>
+                </article>
 
                 <t t-if="state.modal.open">
-                    <div class="rfg-cal-modal-overlay" t-on-click="() => this.closeModal()"/>
-                    <div class="rfg-cal-modal" t-on-click.stop="">
-                        <div class="rfg-cal-modal__header">
-                            <strong t-esc="state.modal.entryId ? 'Modifier le creneau' : 'Nouveau creneau'"/>
-                            <button class="btn btn-sm btn-outline-secondary" t-on-click="() => this.closeModal()">×</button>
-                        </div>
-                        <div class="rfg-cal-modal__body">
-                            <label class="form-label">Employe</label>
-                            <select class="form-select mb-2"
+                    <div class="rfg-modal-backdrop" t-on-click="() => this.closeModal()"/>
+                    <div class="rfg-modal" t-on-click.stop="">
+                        <header class="rfg-modal__head">
+                            <h3 t-esc="state.modal.entryId ? 'Modifier le creneau' : 'Nouveau creneau'"/>
+                            <button type="button" class="rfg-dash__btn rfg-dash__btn--ghost rfg-dash__btn--sm" t-on-click="() => this.closeModal()">×</button>
+                        </header>
+                        <div class="rfg-modal__body">
+                            <label class="rfg-dash__label">Employe</label>
+                            <select class="rfg-dash__select rfg-dash__select--block mb-3"
                                     t-att-value="state.modal.draft.employee_id"
                                     t-on-change="(ev) => this.setModalField('employee_id', ev.target.value)">
                                 <option value="">Selectionner</option>
                                 <option t-foreach="state.employees" t-as="employee" t-key="employee.id" t-att-value="employee.id" t-esc="employee.name"/>
                             </select>
-                            <label class="form-label">Role</label>
-                            <input class="form-control mb-2" t-att-value="state.modal.draft.role" t-on-input="(ev) => this.setModalField('role', ev.target.value)"/>
-                            <label class="form-label">Date</label>
-                            <input class="form-control mb-2" type="date" t-att-value="state.modal.draft.date" t-on-change="(ev) => this.setModalField('date', ev.target.value)"/>
-                            <div class="row g-2">
-                                <div class="col">
-                                    <label class="form-label">Debut</label>
-                                    <input class="form-control" type="number" step="0.5" t-att-value="state.modal.draft.start_hour" t-on-change="(ev) => this.setModalField('start_hour', ev.target.value)"/>
+                            <label class="rfg-dash__label">Role</label>
+                            <input class="rfg-dash__input mb-3" t-att-value="state.modal.draft.role" t-on-input="(ev) => this.setModalField('role', ev.target.value)"/>
+                            <label class="rfg-dash__label">Date</label>
+                            <input class="rfg-dash__input mb-3" type="date" t-att-value="state.modal.draft.date" t-on-change="(ev) => this.setModalField('date', ev.target.value)"/>
+                            <div class="rfg-dash__form-row">
+                                <div>
+                                    <label class="rfg-dash__label">Debut</label>
+                                    <input class="rfg-dash__input" type="number" step="0.5" t-att-value="state.modal.draft.start_hour" t-on-change="(ev) => this.setModalField('start_hour', ev.target.value)"/>
                                 </div>
-                                <div class="col">
-                                    <label class="form-label">Fin</label>
-                                    <input class="form-control" type="number" step="0.5" t-att-value="state.modal.draft.end_hour" t-on-change="(ev) => this.setModalField('end_hour', ev.target.value)"/>
+                                <div>
+                                    <label class="rfg-dash__label">Fin</label>
+                                    <input class="rfg-dash__input" type="number" step="0.5" t-att-value="state.modal.draft.end_hour" t-on-change="(ev) => this.setModalField('end_hour', ev.target.value)"/>
                                 </div>
                             </div>
-                            <label class="form-label mt-2">Etat</label>
-                            <select class="form-select"
+                            <label class="rfg-dash__label mt-3">Etat</label>
+                            <select class="rfg-dash__select rfg-dash__select--block"
                                     t-att-value="state.modal.draft.state"
                                     t-on-change="(ev) => this.setModalField('state', ev.target.value)">
                                 <option value="proposed">Propose</option>
                                 <option value="confirmed">Confirme</option>
                             </select>
                         </div>
-                        <div class="rfg-cal-modal__footer">
-                            <button class="btn btn-outline-secondary" t-on-click="() => this.closeModal()">Annuler</button>
-                            <button class="btn btn-primary" t-att-disabled="state.modal.saving" t-on-click="() => this.saveModal()">Enregistrer</button>
-                            <button class="btn btn-outline-danger"
+                        <footer class="rfg-modal__foot">
+                            <button type="button" class="rfg-dash__btn rfg-dash__btn--ghost" t-on-click="() => this.closeModal()">Annuler</button>
+                            <button type="button" class="rfg-dash__btn rfg-dash__btn--primary" t-att-disabled="state.modal.saving" t-on-click="() => this.saveModal()">Enregistrer</button>
+                            <button type="button" class="rfg-dash__btn rfg-dash__btn--danger"
                                     t-if="state.modal.entryId"
                                     t-att-disabled="state.modal.saving"
                                     t-on-click="() => this.deleteModal()">Supprimer</button>
-                        </div>
+                        </footer>
                     </div>
                 </t>
             </t>

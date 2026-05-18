@@ -38,8 +38,10 @@ services:
       MARABUNTA_ALLOW_SERIE: "True"  # should not be set in production
       SERVER_WIDE_MODULES: web
       ODOO_CLOUD_PLATFORM_UNSAFE: 1
-      ODOO_BASE_URL: http://localhost:8071
-      ODOO_REPORT_URL: http://localhost:8071
+      # IP LAN du Mac : accessible depuis le téléphone (QR code tables). Adapter si le réseau change.
+      REFUGE_PUBLIC_BASE_URL: http://10.7.181.191:8071
+      ODOO_BASE_URL: http://10.7.181.191:8071
+      ODOO_REPORT_URL: http://10.7.181.191:8071
       LOCAL_CODE_PATH: /odoo/local-src
       MIGRATION_CONFIG_FILE: /odoo/migration.yml
   db:

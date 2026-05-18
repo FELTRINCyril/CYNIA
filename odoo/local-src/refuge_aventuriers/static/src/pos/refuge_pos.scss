@@ -1,3 +1,28 @@
+.refuge-loyalty-btn {
+    font-size: 0.8rem;
+    letter-spacing: 0.01em;
+}
+
 .refuge-loyalty-box {
-    background: #f6f1e7;
+    background: #f9fafb;
+    border-color: #e5e7eb !important;
+    border-radius: 0;
+    color: #111827;
+    font-size: 0.8125rem;
+
+    .small.text-muted {
+        color: #6b7280 !important;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+    }
+
+    .d-flex {
+        padding: 0.15rem 0;
+    }
+
+    strong {
+        font-weight: 600;
+    }
 }

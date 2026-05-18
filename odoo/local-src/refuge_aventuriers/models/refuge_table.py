@@ -1,3 +1,4 @@
+import os
 import secrets
 from urllib.parse import quote
 
@@ -22,18 +23,34 @@ class RefugeTable(models.Model):
     def _compute_public_links(self):
         base_url = self._get_public_base_url()
         for table in self:
-            table.public_url = f"{base_url}/refuge/menu/{table.token}"
-            table.qr_code_url = f"/report/barcode/?barcode_type=QR&value={quote(table.public_url or '')}"
+            app_url = f"{base_url}/refuge/app?table={table.token}"
+            table.public_url = app_url
+            table.qr_code_url = (
+                f"{base_url}/report/barcode/?barcode_type=QR"
+                f"&value={quote(app_url)}&width=220&height=220"
+            )
 
+    @api.model
     def _get_public_base_url(self):
         params = self.env["ir.config_parameter"].sudo()
+        candidates = [
+            os.environ.get("REFUGE_PUBLIC_BASE_URL", "").strip(),
+            params.get_param("refuge_aventuriers.public_base_url") or "",
+            params.get_param("web.base.url") or "",
+            "http://localhost:8071",
+        ]
+        base_url = next((url for url in candidates if url), "http://localhost:8071")
+        return self._normalize_public_base_url(base_url)
+
+    @api.model
+    def _normalize_public_base_url(self, base_url):
+        base_url = (base_url or "").strip().rstrip("/")
         base_url = (
-            params.get_param("refuge_aventuriers.public_base_url")
-            or params.get_param("web.base.url")
-            or "http://localhost:8071"
-        )
-        return (
             base_url.replace("://localhost:8069", "://localhost:8071")
             .replace("://127.0.0.1:8069", "://127.0.0.1:8071")
-            .rstrip("/")
         )
+        if "localhost" in base_url or "127.0.0.1" in base_url:
+            env_url = os.environ.get("REFUGE_PUBLIC_BASE_URL", "").strip()
+            if env_url:
+                return env_url.rstrip("/")
+        return base_url

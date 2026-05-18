@@ -8,16 +8,62 @@
             <xpath expr="//sheet/notebook" position="inside">
                 <page string="Refuge">
                     <group>
-                        <field name="refuge_opening_hours"/>
+                        <field name="refuge_opening_hours" readonly="1"/>
                     </group>
-                    <group>
-                        <field name="refuge_opening_slot_ids">
+                    <group string="Emploi du temps type (semaine modele)">
+                        <p class="text-muted" colspan="2">
+                            Genere automatiquement depuis les disponibilites et preferences des employes
+                            (fichier Excel / onglet Disponibilites Planning).
+                            Les semaines futures non personnalisees reprennent ce modele.
+                        </p>
+                        <div colspan="2">
+                            <button name="generate_schedule_template_from_preferences"
+                                    type="object"
+                                    string="Regenerer depuis les preferences employes"
+                                    class="btn-primary"/>
+                        </div>
+                        <field name="refuge_schedule_template_shift_ids" nolabel="1" colspan="2"
+                               context="{'default_company_id': id}">
+                            <calendar date_start="start_datetime"
+                                      date_stop="end_datetime"
+                                      color="employee_id"
+                                      mode="week"
+                                      event_open_popup="1">
+                                <field name="employee_id"/>
+                                <field name="role"/>
+                            </calendar>
                             <tree editable="bottom">
                                 <field name="weekday"/>
-                                <field name="label"/>
-                                <field name="start_hour"/>
-                                <field name="end_hour"/>
-                                <field name="display_hours" readonly="1"/>
+                                <field name="employee_id"/>
+                                <field name="role"/>
+                                <field name="start_hour" widget="float_time"/>
+                                <field name="end_hour" widget="float_time"/>
+                            </tree>
+                        </field>
+                    </group>
+                    <group string="Grille d'ouverture hebdomadaire">
+                        <p class="text-muted" colspan="2">
+                            Une ligne par jour de la semaine. Les heures sont au format 24 h (ex. 17:30).
+                            Pour une fermeture après minuit (ex. 01:00), saisissez <strong>01:00</strong>
+                            et cochez <strong>Fin le lendemain</strong> : il s'agit bien du matin du jour suivant
+                            (mardi 01:00 si vous configurez le lundi).
+                        </p>
+                        <field name="refuge_opening_day_ids" nolabel="1" colspan="2">
+                            <tree editable="bottom" create="false" delete="false">
+                                <field name="weekday" readonly="1"/>
+                                <field name="is_closed"/>
+                                <field name="day_enabled" readonly="is_closed"/>
+                                <field name="day_start_hour" string="Debut jour" widget="float_time"
+                                       readonly="is_closed or not day_enabled"/>
+                                <field name="day_end_hour" string="Fin jour" widget="float_time"
+                                       readonly="is_closed or not day_enabled"/>
+                                <field name="evening_enabled" readonly="is_closed"/>
+                                <field name="evening_start_hour" string="Debut soir" widget="float_time"
+                                       readonly="is_closed or not evening_enabled"/>
+                                <field name="evening_end_hour" string="Fin soir" widget="float_time"
+                                       readonly="is_closed or not evening_enabled"/>
+                                <field name="evening_ends_next_day" string="Fin le lendemain"
+                                       readonly="is_closed or not evening_enabled"/>
                             </tree>
                         </field>
                     </group>

@@ -6,3 +6,8 @@ access_refuge_schedule_week_user,access.refuge.schedule.week.user,model_refuge_s
 access_refuge_schedule_shift_user,access.refuge.schedule.shift.user,model_refuge_schedule_shift,base.group_user,1,1,1,1
 access_refuge_employee_availability_user,access.refuge.employee.availability.user,model_refuge_employee_availability,base.group_user,1,1,1,1
 access_refuge_company_opening_slot_user,access.refuge.company.opening.slot.user,model_refuge_company_opening_slot,base.group_user,1,1,1,1
+access_refuge_company_opening_day_user,access.refuge.company.opening.day.user,model_refuge_company_opening_day,base.group_user,1,1,1,1
+access_refuge_schedule_template_shift_user,access.refuge.schedule.template.shift.user,model_refuge_schedule_template_shift,base.group_user,1,1,1,1
+access_refuge_app_service_public,access.refuge.app.service.public,model_refuge_app_service,base.group_public,1,0,0,0
+access_refuge_app_service_portal,access.refuge.app.service.portal,model_refuge_app_service,base.group_portal,1,0,0,0
+access_refuge_table_public,access.refuge.table.public,model_refuge_table,base.group_public,1,0,0,0

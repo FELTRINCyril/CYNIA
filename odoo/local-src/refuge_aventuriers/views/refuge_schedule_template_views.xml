@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_refuge_schedule_template_shift_calendar" model="ir.ui.view">
+        <field name="name">refuge.schedule.template.shift.calendar</field>
+        <field name="model">refuge.schedule.template.shift</field>
+        <field name="arch" type="xml">
+            <calendar string="Emploi du temps type"
+                      date_start="start_datetime"
+                      date_stop="end_datetime"
+                      color="employee_id"
+                      mode="week"
+                      event_open_popup="1">
+                <field name="employee_id"/>
+                <field name="role"/>
+            </calendar>
+        </field>
+    </record>
+
+    <record id="view_refuge_schedule_template_shift_tree" model="ir.ui.view">
+        <field name="name">refuge.schedule.template.shift.tree</field>
+        <field name="model">refuge.schedule.template.shift</field>
+        <field name="arch" type="xml">
+            <tree editable="bottom">
+                <field name="weekday"/>
+                <field name="employee_id"/>
+                <field name="role"/>
+                <field name="start_hour" widget="float_time"/>
+                <field name="end_hour" widget="float_time"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_refuge_schedule_template_shift_form" model="ir.ui.view">
+        <field name="name">refuge.schedule.template.shift.form</field>
+        <field name="model">refuge.schedule.template.shift</field>
+        <field name="arch" type="xml">
+            <form>
+                <group>
+                    <field name="weekday"/>
+                    <field name="employee_id"/>
+                    <field name="role"/>
+                    <field name="start_hour" widget="float_time"/>
+                    <field name="end_hour" widget="float_time"/>
+                </group>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_refuge_schedule_template_shift" model="ir.actions.act_window">
+        <field name="name">Emploi du temps type</field>
+        <field name="res_model">refuge.schedule.template.shift</field>
+        <field name="view_mode">calendar,tree,form</field>
+        <field name="domain">[('company_id', '=', allowed_company_ids[0])]</field>
+        <field name="context">{'default_company_id': allowed_company_ids[0]}</field>
+    </record>
+</odoo>

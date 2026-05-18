@@ -12,9 +12,52 @@ class RefugeScheduleWeek(models.Model):
     name = fields.Char(required=True, copy=False, default="Nouveau planning")
     week_start = fields.Date(required=True, default=lambda self: fields.Date.today())
     state = fields.Selection([("draft", "Brouillon"), ("validated", "Valide")], default="draft")
+    customized = fields.Boolean(
+        "Semaine personnalisee",
+        default=False,
+        help="Si coche, le modele hebdomadaire ne remplace plus automatiquement cette semaine.",
+    )
     warning_text = fields.Text("Alertes")
     shift_ids = fields.One2many("refuge.schedule.shift", "week_id")
     uncovered_hours = fields.Float("Heures non couvertes", readonly=True)
+
+    @api.model
+    def _current_monday(self):
+        today = fields.Date.today()
+        return today - timedelta(days=today.weekday())
+
+    def _is_past_week(self):
+        self.ensure_one()
+        return bool(self.week_start and self.week_start < self._current_monday())
+
+    def _apply_company_template(self, company=None):
+        self.ensure_one()
+        if self.customized or self._is_past_week():
+            return
+        company = company or self.env.company
+        template_lines = company.refuge_schedule_template_shift_ids.sorted(
+            key=lambda line: (
+                int(line.weekday),
+                line.start_hour,
+                0 if "barman" in (line.role or "").lower() else 1,
+                line.employee_id.name or "",
+            )
+        )
+        self.shift_ids.unlink()
+        Shift = self.env["refuge.schedule.shift"].sudo()
+        for line in template_lines:
+            shift_date = self.week_start + timedelta(days=int(line.weekday))
+            Shift.create(
+                {
+                    "week_id": self.id,
+                    "employee_id": line.employee_id.id,
+                    "role": line.role or line.employee_id.job_id.name or "Equipe",
+                    "date": shift_date,
+                    "start_hour": line.start_hour,
+                    "end_hour": line.end_hour,
+                    "state": "proposed",
+                }
+            )
 
     def action_generate_proposal(self):
         for week in self:
@@ -125,12 +168,20 @@ class RefugeScheduleWeek(models.Model):
         day_hours,
         last_shift_end,
         shift_date,
+        skip_weekly_cap=False,
+        for_template=False,
+        barstaff_only=False,
     ):
         candidates = []
         barman_candidates = []
         for employee in employees:
+            if barstaff_only and "barman" in (employee.job_id.name or "").lower():
+                continue
             duration = shift["end"] - shift["start"]
-            if planned_hours[employee.id] + duration > (employee.refuge_weekly_hours or 20.0):
+            if (
+                not skip_weekly_cap
+                and planned_hours[employee.id] + duration > (employee.refuge_weekly_hours or 20.0)
+            ):
                 continue
             if day_hours.get((employee.id, shift_date), 0.0) + duration > 10.0:
                 continue
@@ -142,7 +193,11 @@ class RefugeScheduleWeek(models.Model):
                 [("employee_id", "=", employee.id), ("weekday", "=", str(weekday))],
                 limit=1,
             )
-            if availability and availability.availability == "unavailable":
+            if (
+                not for_template
+                and availability
+                and availability.availability == "unavailable"
+            ):
                 continue
             score = 0
             if availability:
@@ -150,16 +205,25 @@ class RefugeScheduleWeek(models.Model):
                     score += 20
                 elif availability.availability == "on_request":
                     score += 5
-                if availability.preferred_start <= shift["start"] and (
-                    not availability.preferred_end or availability.preferred_end >= min(24.0, shift["end"])
-                ):
-                    score += 10
+                pref_start = availability.preferred_start if availability.preferred_start is not False else 10.0
+                pref_end = availability.preferred_end or shift["end"]
+                overlap_start = max(pref_start, shift["start"])
+                overlap_end = min(pref_end, shift["end"])
+                if overlap_end > overlap_start + 0.001:
+                    overlap_ratio = (overlap_end - overlap_start) / max(shift["end"] - shift["start"], 0.001)
+                    score += int(15 * min(1.0, overlap_ratio))
+                elif availability.availability == "on_request":
+                    score += 3
             score += max(0, 20 - planned_hours[employee.id])
-            if "barman" in (employee.job_id.name or "").lower():
+            is_barman = "barman" in (employee.job_id.name or "").lower()
+            if is_barman and not barstaff_only:
                 score += 5
                 barman_candidates.append({"employee": employee, "score": score})
             candidates.append({"employee": employee, "score": score})
-        scoped_candidates = barman_candidates or candidates
+        if barstaff_only:
+            scoped_candidates = candidates
+        else:
+            scoped_candidates = barman_candidates or candidates
         if not scoped_candidates:
             return None
         return sorted(scoped_candidates, key=lambda item: (-item["score"], item["employee"].name))[0]
@@ -191,6 +255,83 @@ class RefugeScheduleShift(models.Model):
     _name = "refuge.schedule.shift"
     _description = "Shift de planning Refuge"
     _order = "date, start_hour, employee_id"
+
+    @api.model
+    def validate_shift_planning(self, values, shift_id=False):
+        """Retourne {ok: bool, message: str} pour l'app OWL."""
+        messages = []
+        employee_id = values.get("employee_id")
+        week_id = values.get("week_id")
+        shift_date = values.get("date")
+        start_hour = float(values.get("start_hour", 0))
+        end_hour = float(values.get("end_hour", 0))
+        shift_id = shift_id or False
+
+        if not employee_id or not week_id or not shift_date:
+            return {"ok": False, "message": _("Employe, semaine et date sont obligatoires.")}
+
+        if isinstance(shift_date, str):
+            shift_date = fields.Date.from_string(shift_date.split("T")[0])
+
+        duration = end_hour - start_hour
+        if end_hour <= start_hour:
+            messages.append(_("L'heure de fin doit etre superieure a l'heure de debut."))
+        elif duration > 10.0:
+            messages.append(_("Un shift ne peut pas depasser 10 heures consecutives."))
+
+        domain = [
+            ("employee_id", "=", employee_id),
+            ("date", "=", shift_date),
+            ("week_id", "=", week_id),
+        ]
+        if shift_id:
+            domain.append(("id", "!=", shift_id))
+        same_day = self.search(domain)
+        day_total = sum(shift.end_hour - shift.start_hour for shift in same_day) + max(duration, 0)
+        if day_total > 10.0 + 0.001:
+            messages.append(
+                _(
+                    "Maximum 10 heures de travail par jour pour un employe "
+                    "(total prevu : %(hours).1f h).",
+                    hours=day_total,
+                )
+            )
+
+        sibling_domain = [
+            ("employee_id", "=", employee_id),
+            ("week_id", "=", week_id),
+        ]
+        if shift_id:
+            sibling_domain.append(("id", "!=", shift_id))
+        siblings = self.search(sibling_domain)
+
+        weekday = shift_date.weekday()
+        current_start = weekday * 24.0 + start_hour
+        current_end = weekday * 24.0 + end_hour
+        for sibling in siblings:
+            sibling_start = sibling._to_absolute_hours(sibling.date.weekday(), sibling.start_hour)
+            sibling_end = sibling._to_absolute_hours(sibling.date.weekday(), sibling.end_hour)
+            if not (current_end <= sibling_start or sibling_end <= current_start):
+                messages.append(_("Deux shifts d'un meme employe ne peuvent pas se chevaucher."))
+            if sibling_end <= current_start and current_start - sibling_end < 11.0:
+                messages.append(
+                    _(
+                        "Repos minimal de 11 h entre deux shifts non respecte "
+                        "(ecart : %(gap).1f h).",
+                        gap=current_start - sibling_end,
+                    )
+                )
+            if current_end <= sibling_start and sibling_start - current_end < 11.0:
+                messages.append(
+                    _(
+                        "Repos minimal de 11 h entre deux shifts non respecte "
+                        "(ecart : %(gap).1f h).",
+                        gap=sibling_start - current_end,
+                    )
+                )
+
+        message = "\n".join(messages)
+        return {"ok": not messages, "message": message}
 
     week_id = fields.Many2one("refuge.schedule.week", required=True, ondelete="cascade")
     employee_id = fields.Many2one("hr.employee", required=True)

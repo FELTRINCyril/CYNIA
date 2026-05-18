@@ -1,23 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="refuge_aventuriers.RefugeMenuList" owl="1">
-        <div class="rfg-front__menu">
-            <section class="rfg-front__category" t-foreach="props.categories" t-as="category" t-key="category.name">
-                <div class="rfg-front__category-head">
-                    <h2 t-esc="category.name"/>
-                </div>
-                <div class="rfg-front__products">
-                    <article class="rfg-front__product" t-foreach="category.products" t-as="product" t-key="product.id">
-                        <div>
+        <div class="rta-menu">
+            <section class="rta-category" t-foreach="props.categories" t-as="category" t-key="category.name">
+                <h2 class="rta-category__title" t-esc="category.name"/>
+                <div class="rta-products">
+                    <article class="rta-product" t-foreach="category.products" t-as="product" t-key="product.id">
+                        <div class="rta-product__info">
                             <h3 t-esc="product.name"/>
                             <p t-if="product.description" t-esc="product.description"/>
                         </div>
-                        <div class="rfg-front__product-foot">
-                            <strong t-esc="product.price.toFixed(2) + ' €'"/>
-                            <div class="btn-group">
-                                <button class="btn btn-outline-secondary btn-sm" t-on-click="() => props.removeProduct(product)">-</button>
-                                <span class="btn btn-light btn-sm disabled" t-esc="props.cart[product.id] || 0"/>
-                                <button class="btn btn-dark btn-sm" t-on-click="() => props.addProduct(product)">+</button>
+                        <div class="rta-product__actions">
+                            <span class="rta-product__price" t-esc="product.price.toFixed(2) + ' €'"/>
+                            <div class="rta-qty">
+                                <button type="button" class="rta-qty__btn" t-on-click="() => props.removeProduct(product)" aria-label="Retirer">−</button>
+                                <span class="rta-qty__val" t-esc="props.cart[product.id] || 0"/>
+                                <button type="button" class="rta-qty__btn rta-qty__btn--add" t-on-click="() => props.addProduct(product)" aria-label="Ajouter">+</button>
                             </div>
                         </div>
                     </article>
@@ -27,61 +25,64 @@
     </t>
 
     <t t-name="refuge_aventuriers.RefugeCartPanel" owl="1">
-        <aside class="rfg-front__cart">
-            <h2>Panier</h2>
-            <div t-if="!props.cartItems.length" class="text-muted">Ajoutez des produits pour commencer.</div>
-            <ul t-else="" class="list-group list-group-flush mb-3">
-                <li class="list-group-item px-0 d-flex justify-content-between" t-foreach="props.cartItems" t-as="item" t-key="item.id">
-                    <span><t t-esc="item.qty"/> x <t t-esc="item.name"/></span>
+        <aside class="rta-cart">
+            <h2 class="rta-cart__title">Votre commande</h2>
+            <p t-if="!props.cartItems.length" class="rta-cart__empty">Ajoutez des produits pour commencer.</p>
+            <ul t-else="" class="rta-cart__items">
+                <li t-foreach="props.cartItems" t-as="item" t-key="item.id">
+                    <span><t t-esc="item.qty"/> × <t t-esc="item.name"/></span>
                     <strong t-esc="(item.qty * item.price).toFixed(2) + ' €'"/>
                 </li>
             </ul>
-            <div class="mb-3">
-                <label class="form-label">Nom</label>
+            <div class="rta-field">
+                <label class="rta-field__label">Nom</label>
                 <input
-                    class="form-control"
+                    class="rta-field__input"
                     t-att-value="props.customerName"
                     t-on-input="(ev) => props.setCustomerName(ev.target.value)"
                     placeholder="Optionnel"
                 />
             </div>
-            <div class="mb-3">
-                <label class="form-label">Note</label>
+            <div class="rta-field">
+                <label class="rta-field__label">Note</label>
                 <textarea
-                    class="form-control"
-                    rows="3"
+                    class="rta-field__input"
+                    rows="2"
                     t-att-value="props.note"
                     t-on-input="(ev) => props.setNote(ev.target.value)"
-                    placeholder="Ex: sans glace"
+                    placeholder="Ex. sans glace"
                 />
             </div>
-            <div class="rfg-front__total">
+            <div class="rta-cart__total">
                 <span>Total</span>
                 <strong t-esc="props.total.toFixed(2) + ' €'"/>
             </div>
-            <button class="btn btn-dark w-100 mt-3" t-att-disabled="!props.cartItems.length || props.submitting" t-on-click="props.submitOrder">
-                <t t-esc="props.submitting ? 'Envoi...' : 'Passer la commande'"/>
+            <button type="button" class="rta-cart__submit" t-att-disabled="!props.cartItems.length || props.submitting" t-on-click="props.submitOrder">
+                <t t-esc="props.submitting ? 'Envoi en cours...' : 'Commander'"/>
             </button>
         </aside>
     </t>
 
     <t t-name="refuge_aventuriers.RefugeTableApp" owl="1">
-        <div class="rfg-front">
-            <div class="rfg-front__hero">
-                <div>
-                    <p class="rfg-front__eyebrow">Commande sur table</p>
-                    <h1 t-esc="props.tableName ? 'Le Refuge des Aventuriers • ' + props.tableName : 'Le Refuge des Aventuriers'"/>
-                    <p>Scannez, composez votre panier, et reglez ensuite au comptoir.</p>
+        <div class="rta-app">
+            <header class="rta-header">
+                <div class="rta-header__brand">
+                    <span class="rta-header__logo">RA</span>
+                    <div>
+                        <p class="rta-header__eyebrow">Le Refuge des Aventuriers</p>
+                        <h1 t-esc="props.tableName || 'Commande sur table'"/>
+                    </div>
                 </div>
-                <div class="rfg-front__status" t-if="state.successOrderName">
+                <p class="rta-header__hint">Composez votre panier, reglez au comptoir.</p>
+                <div class="rta-banner rta-banner--success" t-if="state.successOrderName">
                     <strong>Commande recue</strong>
-                    <p class="mb-0">Votre commande <span t-esc="state.successOrderName"/> est partie au bar.</p>
+                    <p><t t-esc="state.successOrderName"/> est partie au bar.</p>
                 </div>
-            </div>
+            </header>
 
-            <div t-if="state.loading" class="alert alert-info">Chargement du menu...</div>
-            <div t-elif="state.errorMessage" class="alert alert-danger" t-esc="state.errorMessage"/>
-            <div t-else="" class="rfg-front__layout">
+            <div t-if="state.loading" class="rta-alert rta-alert--info">Chargement du menu...</div>
+            <div t-elif="state.errorMessage" class="rta-alert rta-alert--danger" t-esc="state.errorMessage"/>
+            <div t-else="" class="rta-layout">
                 <RefugeMenuList
                     categories="state.categories"
                     cart="state.cart"

@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import datetime, timedelta
 from fractions import Fraction
@@ -6,6 +7,12 @@ from zipfile import ZipFile
 from xml.etree import ElementTree as ET
 
 from odoo import Command, _, fields, models
+
+from .refuge_reference_data import (
+    AVAILABILITY_SYMBOL_MAP,
+    REFUGE_REFERENCE_AVAILABILITY_ROWS,
+    REFUGE_REFERENCE_EMPLOYEES,
+)
 
 
 class RefugeSetupService(models.AbstractModel):
@@ -24,45 +31,65 @@ class RefugeSetupService(models.AbstractModel):
         self._ensure_clients(workbook["Clients"])
         employees = self._ensure_employees(workbook["Employés"])
         self._ensure_employee_availability(workbook["Disponibilités Planning"], employees)
+        self.sync_reference_team_data()
         self._ensure_tables()
         self._ensure_boms(workbook["Produits"], products)
         self._ensure_stock_levels(workbook["Produits"], products, refs["stock_location"])
         self._ensure_orderpoints(workbook["Produits"], products, refs["warehouse"])
         pos_config = self._ensure_pos_config(refs, reward_product)
+        self.env.company.sudo().generate_schedule_template_from_preferences()
         self._ensure_demo_schedule()
         self._ensure_demo_dataset(products, suppliers, pos_config)
 
+    def sync_opening_slot_weekdays_if_needed(self):
+        """Corrige l'ancien decalage des jours (1=lundi) vers le format Odoo (0=lundi)."""
+        slots = self.env["refuge.company.opening.slot"].sudo().search([])
+        if not slots or slots.filtered(lambda slot: slot.weekday == "0"):
+            return
+        for slot in slots:
+            weekday = int(slot.weekday)
+            if 1 <= weekday <= 6:
+                slot.weekday = str(weekday - 1)
+
     def _ensure_runtime_urls(self):
+        base_url = os.environ.get("REFUGE_PUBLIC_BASE_URL", "").strip() or self._demo_base_url
+        base_url = self.env["refuge.table"]._normalize_public_base_url(base_url)
         params = self.env["ir.config_parameter"].sudo()
-        params.set_param("web.base.url", self._demo_base_url)
-        params.set_param("report.url", self._demo_base_url)
-        params.set_param("refuge_aventuriers.public_base_url", self._demo_base_url)
+        params.set_param("web.base.url", base_url)
+        params.set_param("report.url", base_url)
+        params.set_param("refuge_aventuriers.public_base_url", base_url)
         params.set_param("web.base.url.freeze", True)
 
     def _ensure_company_profile(self):
         company = self.env.company.sudo()
-        opening_slots = [
-            {"weekday": "1", "label": "Jour", "start_hour": 10.0, "end_hour": 17.5},
-            {"weekday": "1", "label": "Soir", "start_hour": 17.5, "end_hour": 25.0},
-            {"weekday": "2", "label": "Jour", "start_hour": 10.0, "end_hour": 17.5},
-            {"weekday": "2", "label": "Soir", "start_hour": 17.5, "end_hour": 25.0},
-            {"weekday": "3", "label": "Jour", "start_hour": 10.0, "end_hour": 17.5},
-            {"weekday": "3", "label": "Soir", "start_hour": 17.5, "end_hour": 25.0},
-            {"weekday": "4", "label": "Jour", "start_hour": 10.0, "end_hour": 17.5},
-            {"weekday": "4", "label": "Soir", "start_hour": 17.5, "end_hour": 25.0},
-            {"weekday": "5", "label": "Jour", "start_hour": 10.0, "end_hour": 17.5},
-            {"weekday": "5", "label": "Soir", "start_hour": 17.5, "end_hour": 25.0},
-            {"weekday": "6", "label": "Jour", "start_hour": 10.0, "end_hour": 17.5},
-            {"weekday": "6", "label": "Soir", "start_hour": 17.5, "end_hour": 25.0},
+        company.write({"name": "Le Refuge des Aventuriers"})
+        company.refuge_opening_day_ids.unlink()
+        opening_days = [
+            ("0", True, False, 10.0, 17.5, False, 17.5, 1.0, True),
+            ("1", False, True, 10.0, 17.5, True, 17.5, 1.0, True),
+            ("2", False, True, 10.0, 17.5, True, 17.5, 1.0, True),
+            ("3", False, True, 10.0, 17.5, True, 17.5, 1.0, True),
+            ("4", False, True, 10.0, 17.5, True, 17.5, 1.0, True),
+            ("5", False, True, 10.0, 17.5, True, 17.5, 1.0, True),
+            ("6", False, True, 10.0, 17.5, True, 17.5, 1.0, True),
         ]
-        company.write(
-            {
-                "name": "Le Refuge des Aventuriers",
-                "refuge_opening_slot_ids": [Command.clear()]
-                + [Command.create(values) for values in opening_slots],
-            }
-        )
-        company.refuge_opening_hours = company._format_refuge_opening_hours()
+        Day = self.env["refuge.company.opening.day"].sudo().with_context(refuge_skip_opening_sync=True)
+        for weekday, is_closed, day_on, d_start, d_end, eve_on, e_start, e_end, e_next in opening_days:
+            Day.create(
+                {
+                    "company_id": company.id,
+                    "weekday": weekday,
+                    "is_closed": is_closed,
+                    "day_enabled": day_on,
+                    "day_start_hour": d_start,
+                    "day_end_hour": d_end,
+                    "evening_enabled": eve_on,
+                    "evening_start_hour": e_start,
+                    "evening_end_hour": e_end,
+                    "evening_ends_next_day": e_next,
+                }
+            )
+        company._sync_opening_slots_from_days()
 
     def _load_workbook_data(self):
         workbook_path = Path(__file__).resolve().parents[2] / "Refuge des Aventuriers - Donnees.xlsx"
@@ -93,17 +120,6 @@ class RefugeSetupService(models.AbstractModel):
                     "Montant total dépensé (€)",
                     "Notes",
                 ]],
-                "Employés": [[
-                    "Prénom",
-                    "Nom",
-                    "Poste",
-                    "Téléphone",
-                    "Email professionnel",
-                    "Date d'embauche",
-                    "Type de contrat",
-                    "Heures / semaine",
-                    "Heures préférées",
-                ]],
                 "Fournisseurs": [[
                     "Nom fournisseur",
                     "Email",
@@ -114,21 +130,8 @@ class RefugeSetupService(models.AbstractModel):
                     "Conditions de paiement",
                     "Délai livraison (jours)",
                 ]],
-                "Disponibilités Planning": [
-                    [],
-                    [],
-                    [
-                        "Employé",
-                        "Lundi",
-                        "Mardi",
-                        "Mercredi",
-                        "Jeudi",
-                        "Vendredi",
-                        "Samedi",
-                        "Dimanche",
-                        "Préférence horaire",
-                    ],
-                ],
+                "Disponibilités Planning": self._fallback_availability_sheet(),
+                "Employés": self._fallback_employee_sheet(),
             }
         namespace = {
             "main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
@@ -371,6 +374,136 @@ class RefugeSetupService(models.AbstractModel):
             else:
                 self.env["res.partner"].sudo().create(partner_values)
 
+    def _fallback_employee_sheet(self):
+        header = [
+            "Prénom",
+            "Nom",
+            "Poste",
+            "Téléphone",
+            "Email professionnel",
+            "Date d'embauche",
+            "Type de contrat",
+            "Heures / semaine",
+            "Heures préférées",
+        ]
+        rows = [header]
+        for employee in REFUGE_REFERENCE_EMPLOYEES:
+            end_label = f"{int(employee['preferred_end']):02d}h"
+            if employee.get("preferred_ends_next_day"):
+                end_label = f"{end_label}–01h"
+            elif employee["preferred_end"] != int(employee["preferred_end"]):
+                end_label = f"{employee['preferred_end']}h"
+            pref_label = f"{int(employee['preferred_start']):02d}h–{end_label}"
+            rows.append(
+                [
+                    employee["first_name"],
+                    employee["last_name"],
+                    employee["job"],
+                    employee["phone"],
+                    employee["email"],
+                    employee["hire_date"],
+                    employee["contract"],
+                    employee["weekly_hours"],
+                    pref_label,
+                ]
+            )
+        return rows
+
+    def _fallback_availability_sheet(self):
+        header = [
+            "Employé",
+            "Lundi",
+            "Mardi",
+            "Mercredi",
+            "Jeudi",
+            "Vendredi",
+            "Samedi",
+            "Dimanche",
+            "Préférence horaire",
+        ]
+        symbol_by_label = {"O": "O", "X": "X", "~": "~"}
+        rows = [[], [], header]
+        for row in REFUGE_REFERENCE_AVAILABILITY_ROWS:
+            values = [row["name"]]
+            for weekday in range(7):
+                symbol = row["days"].get(str(weekday), "X")
+                values.append(symbol_by_label.get(symbol, symbol))
+            values.append(row["preference"])
+            rows.append(values)
+        return rows
+
+    def sync_reference_team_data(self):
+        """Aligne employes et disponibilites sur les donnees de reference du projet."""
+        Employee = self.env["hr.employee"].sudo()
+        employees = {}
+        for spec in REFUGE_REFERENCE_EMPLOYEES:
+            full_name = f"{spec['first_name']} {spec['last_name']}"
+            employee = Employee.search([("name", "=", full_name)], limit=1)
+            if not employee:
+                for legacy_name in spec.get("legacy_names", []):
+                    employee = Employee.search([("name", "=", legacy_name)], limit=1)
+                    if employee:
+                        break
+            job = self._get_or_create_job(spec["job"])
+            values = {
+                "name": full_name,
+                "job_id": job.id,
+                "mobile_phone": spec["phone"],
+                "work_email": spec["email"],
+                "refuge_hire_date": fields.Date.to_date(spec["hire_date"]),
+                "refuge_contract_type": spec["contract"],
+                "refuge_weekly_hours": spec["weekly_hours"],
+                "refuge_preferred_start": spec["preferred_start"],
+                "refuge_preferred_end": spec["preferred_end"],
+                "refuge_preferred_ends_next_day": spec["preferred_ends_next_day"],
+                "refuge_email": spec["email"],
+            }
+            if employee:
+                employee.write(values)
+            else:
+                employee = Employee.create(values)
+            self._ensure_employee_user(
+                employee,
+                {
+                    "Prénom": spec["first_name"],
+                    "Nom": spec["last_name"],
+                    "Email professionnel": spec["email"],
+                    "Téléphone": spec["phone"],
+                },
+            )
+            employees[full_name] = employee
+
+        Availability = self.env["refuge.employee.availability"].sudo()
+        for row in REFUGE_REFERENCE_AVAILABILITY_ROWS:
+            employee = employees.get(row["name"])
+            if not employee:
+                continue
+            spec = next((item for item in REFUGE_REFERENCE_EMPLOYEES if f"{item['first_name']} {item['last_name']}" == row["name"]), None)
+            preferred_start = spec["preferred_start"] if spec else 10.0
+            preferred_end_clock = spec["preferred_end"] if spec else 18.0
+            preferred_ends_next_day = spec["preferred_ends_next_day"] if spec else False
+            preferred_end = self._clock_to_slot_hour(preferred_end_clock, preferred_ends_next_day)
+            for weekday, symbol in row["days"].items():
+                availability = AVAILABILITY_SYMBOL_MAP.get(symbol, "unavailable")
+                record = Availability.search(
+                    [("employee_id", "=", employee.id), ("weekday", "=", weekday)],
+                    limit=1,
+                )
+                values = {
+                    "employee_id": employee.id,
+                    "weekday": weekday,
+                    "availability": availability,
+                    "preferred_start": preferred_start,
+                    "preferred_end": preferred_end,
+                    "preferred_ends_next_day": preferred_ends_next_day,
+                    "note": row["preference"],
+                }
+                if record:
+                    record.write(values)
+                else:
+                    Availability.create(values)
+        return employees
+
     def _ensure_employees(self, rows):
         employees = {}
         header = rows[0]
@@ -380,6 +513,11 @@ class RefugeSetupService(models.AbstractModel):
                 [("name", "=", f"{values['Prénom']} {values['Nom']}")],
                 limit=1,
             )
+            pref_label = values.get("Heures préférées") or ""
+            pref_start, pref_end_clock = self._parse_preferred_window(pref_label)
+            pref_ends_next_day = "01h" in pref_label.lower() or "flexible" in pref_label.lower()
+            if "après 16" in pref_label.lower() or "apres 16" in pref_label.lower():
+                pref_ends_next_day = True
             employee_values = {
                 "name": f"{values['Prénom']} {values['Nom']}",
                 "job_id": self._get_or_create_job(values["Poste"]).id,
@@ -388,7 +526,9 @@ class RefugeSetupService(models.AbstractModel):
                 "refuge_hire_date": self._to_date(values.get("Date d'embauche")) or False,
                 "refuge_contract_type": values["Type de contrat"],
                 "refuge_weekly_hours": self._to_float(values["Heures / semaine"]) or 20.0,
-                "refuge_preferred_hours": values["Heures préférées"],
+                "refuge_preferred_start": pref_start,
+                "refuge_preferred_end": pref_end_clock,
+                "refuge_preferred_ends_next_day": pref_ends_next_day,
                 "refuge_email": values["Email professionnel"],
             }
             if employee:
@@ -445,7 +585,11 @@ class RefugeSetupService(models.AbstractModel):
             if not employee:
                 continue
             preference = values["Préférence horaire"]
-            preferred_start, preferred_end = self._parse_preferred_window(preference)
+            preferred_start, preferred_end_clock = self._parse_preferred_window(preference)
+            preferred_ends_next_day = "01h" in (preference or "").lower() or "flexible" in (preference or "").lower()
+            if "apres 16" in (preference or "").lower() or "après 16" in (preference or "").lower():
+                preferred_ends_next_day = True
+            preferred_end = self._clock_to_slot_hour(preferred_end_clock, preferred_ends_next_day)
             for label, weekday in weekday_columns.items():
                 raw = values[label]
                 availability = {
@@ -463,6 +607,7 @@ class RefugeSetupService(models.AbstractModel):
                     "availability": availability,
                     "preferred_start": preferred_start,
                     "preferred_end": preferred_end,
+                    "preferred_ends_next_day": preferred_ends_next_day,
                     "note": preference,
                 }
                 if record:
@@ -597,7 +742,7 @@ class RefugeSetupService(models.AbstractModel):
         if not week:
             week = self.env["refuge.schedule.week"].sudo().create({"week_start": monday})
         if not week.shift_ids:
-            week.action_generate_proposal()
+            week._apply_company_template()
 
     def _ensure_demo_dataset(self, products, suppliers, pos_config):
         demo_partners = self._ensure_demo_clients_extra()
@@ -837,7 +982,7 @@ class RefugeSetupService(models.AbstractModel):
             if not week:
                 week = week_model.create({"week_start": week_start})
             if not week.shift_ids:
-                week.action_generate_proposal()
+                week._apply_company_template()
             if state == "validated" and week.state != "validated":
                 week.action_validate()
 
@@ -883,15 +1028,25 @@ class RefugeSetupService(models.AbstractModel):
     def _parse_fraction(self, value):
         return float(Fraction(value.replace(",", ".")))
 
+    @staticmethod
+    def _clock_to_slot_hour(value, ends_next_day=False):
+        from .refuge_company_opening import RefugeCompanyOpeningDay
+
+        return RefugeCompanyOpeningDay._clock_to_slot_hour(value, ends_next_day)
+
     def _parse_preferred_window(self, preference):
-        normalized = (preference or "").lower()
+        normalized = (preference or "").lower().replace("é", "e").replace("è", "e")
+        if "flexible" in normalized:
+            return 10.0, 1.0
+        if "apres 16" in normalized or "après 16" in (preference or "").lower():
+            return 16.0, 1.0
         if "18h" in normalized and "01h" in normalized:
-            return 18.0, 25.0
-        if "16h" in normalized:
-            return 16.0, 25.0
+            return 18.0, 1.0
+        if "16h" in normalized and "01h" in normalized:
+            return 16.0, 1.0
         if "10h" in normalized and "18h" in normalized:
             return 10.0, 18.0
-        return 10.0, 25.0
+        return 10.0, 18.0
 
     def _parse_recipe(self, recipe_text, products):
         components = []

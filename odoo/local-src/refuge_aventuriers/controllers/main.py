@@ -1,10 +1,22 @@
 from odoo import http
+from odoo.exceptions import AccessError
 from odoo.http import request
+
+# Methodes exposées aux visiteurs (auth=public) via /refuge/api/call
+_REFUGE_PUBLIC_METHODS = frozenset(
+    {
+        "get_app_payload",
+        "get_session_context",
+        "get_menu_data",
+        "create_table_order",
+        "register_client",
+    }
+)
 
 
 class RefugeControllers(http.Controller):
-    @http.route("/refuge/app", type="http", auth="user")
-    def refuge_app(self, debug=False, **kwargs):
+    @http.route("/refuge/app", type="http", auth="public")
+    def refuge_app(self, debug=False, table=False, **kwargs):
         try:
             session_info = request.env["ir.http"].session_info()
         except Exception:
@@ -15,73 +27,30 @@ class RefugeControllers(http.Controller):
                 "session_info": session_info,
                 "login_number": 0,
                 "debug": debug,
+                "table_token": table or "",
             },
         )
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @http.route("/refuge/api/call", type="json", auth="public", csrf=False)
+    def refuge_api_call(self, method, args=None, kwargs=None):
+        """Pont JSON pour l'app OWL sans passer par call_kw (auth=user)."""
+        if method not in _REFUGE_PUBLIC_METHODS:
+            raise AccessError("Methode non autorisee.")
+        service = request.env["refuge.app.service"]
+        return getattr(service, method)(*(args or []), **(kwargs or {}))
+
     @http.route("/refuge/menu/<string:token>", type="http", auth="public", website=True)
     def refuge_menu(self, token, **kwargs):
-        table = request.env["refuge.table"].sudo().search([("token", "=", token), ("active", "=", True)], limit=1)
-        values = {
-            "table": table,
-        }
-        return request.render("refuge_aventuriers.refuge_menu_page", values)
+        return request.redirect(f"/refuge/app?table={token}")
 
     @http.route("/refuge/menu/data/<string:token>", type="json", auth="public", website=True, csrf=False)
     def refuge_menu_data(self, token):
-        table = request.env["refuge.table"].sudo().search([("token", "=", token), ("active", "=", True)], limit=1)
-        products = request.env["product.product"].sudo().search(
-            [
-                ("available_in_pos", "=", True),
-                ("product_tmpl_id.refuge_available_on_table", "=", True),
-                ("sale_ok", "=", True),
-            ],
-            order="pos_categ_ids, name",
-        )
-        grouped = {}
-        for product in products:
-            category = product.pos_categ_ids[:1].name if product.pos_categ_ids else "Menu"
-            grouped.setdefault(category, [])
-            grouped[category].append(
-                {
-                    "id": product.id,
-                    "name": product.display_name,
-                    "price": product.lst_price,
-                    "description": product.description_sale or "",
-                }
-            )
-        return {
-            "table": {"id": table.id, "name": table.name} if table else None,
-            "categories": [{"name": name, "products": items} for name, items in grouped.items()],
-        }
+        return request.env["refuge.app.service"].get_menu_data(token)
 
     @http.route("/refuge/order/create", type="json", auth="public", website=True, csrf=False)
     def refuge_create_order(self, token, customer_name, note, lines):
-        table = request.env["refuge.table"].sudo().search([("token", "=", token), ("active", "=", True)], limit=1)
-        product_ids = [line["product_id"] for line in lines]
-        products = request.env["product.product"].sudo().browse(product_ids)
-        mapped = {product.id: product for product in products}
-        order = request.env["refuge.service.order"].sudo().create(
-            {
-                "source": "table",
-                "state": "pending",
-                "table_id": table.id,
-                "customer_name": customer_name or False,
-                "note": note or False,
-                "line_ids": [
-                    (
-                        0,
-                        0,
-                        {
-                            "product_id": line["product_id"],
-                            "qty": line["qty"],
-                            "price_unit": mapped[line["product_id"]].lst_price,
-                        },
-                    )
-                    for line in lines
-                    if mapped.get(line["product_id"])
-                ],
-            }
+        return request.env["refuge.app.service"].create_table_order(
+            token, lines, note=note, customer_name=customer_name
         )
-        return {"success": True, "order_name": order.name}

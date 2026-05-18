@@ -2,23 +2,97 @@
 
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
-import { Component, onWillStart, useState } from "@odoo/owl";
+import { session } from "@web/session";
+import { Component, onWillStart, onWillUnmount, useState } from "@odoo/owl";
+import { RefugeOrderPanel } from "../app/refuge_order";
+import { refugeApiCall } from "../app/refuge_api";
+
+function mondayOf(date) {
+    const d = new Date(date);
+    const day = (d.getDay() + 6) % 7;
+    d.setDate(d.getDate() - day);
+    return d;
+}
+
+function pad(value) {
+    return String(value).padStart(2, "0");
+}
+
+function formatLocalDate(dateObj) {
+    return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}`;
+}
+
+function parseLocalDate(dateText) {
+    if (!dateText) {
+        return new Date();
+    }
+    const [year, month, day] = dateText.split("-").map(Number);
+    return new Date(year, (month || 1) - 1, day || 1);
+}
+
+const CALENDAR_START_HOUR = 10;
+const CALENDAR_END_HOUR_DEFAULT = 25;
+
+function slotHourFromClock(clockHour, endsNextDay) {
+    const hour = Number(clockHour);
+    if (Number.isNaN(hour)) {
+        return 18;
+    }
+    if (endsNextDay && hour < 12) {
+        return hour + 24;
+    }
+    return hour;
+}
+
+function clockHourFromSlot(slotHour) {
+    const hour = Number(slotHour);
+    if (Number.isNaN(hour)) {
+        return 18;
+    }
+    if (hour > 24) {
+        return hour - 24;
+    }
+    return hour;
+}
+
+function shiftEndsNextDay(slotHour) {
+    return Number(slotHour) > 24.001;
+}
+const CALENDAR_PX_PER_HOUR = 40;
 
 export class RefugeControlCenter extends Component {
     static template = "refuge_aventuriers.RefugeControlCenter";
+    static components = { RefugeOrderPanel };
 
     setup() {
         this.orm = useService("orm");
+        this.rpc = useService("rpc");
         this.toastSequence = 0;
+        const urlParams = new URLSearchParams(window.location.search);
+        const orderToken = urlParams.get("table") || "";
+        const urlTab = urlParams.get("tab") || "";
         this.state = useState({
             loading: true,
-            tab: "overview",
+            tab: orderToken ? "order" : urlTab || "tables",
             orderFilter: "all",
             stockFilter: "all",
             customerFilter: "all",
             activeWeekId: null,
+            calendarWeekStart: formatLocalDate(mondayOf(new Date())),
+            orderToken,
+            orderTableName: "",
+            auth: {
+                panel: "login",
+                email: "",
+                password: "",
+                name: "",
+                phone: "",
+                submitting: false,
+            },
             toasts: [],
-            planningPage: "availability",
+            isDragging: false,
+            dragPreview: null,
+            resizePreview: null,
             modal: {
                 open: false,
                 saving: false,
@@ -33,12 +107,42 @@ export class RefugeControlCenter extends Component {
                 },
             },
             payload: this.emptyPayload(),
+            loadError: null,
+            calendarMenuOpen: false,
         });
-        onWillStart(() => this.loadApp());
+        this.resizeSession = null;
+        this.suppressEntryClick = false;
+        this.skipNextColumnClick = false;
+        this._dragOverRaf = null;
+        this._pendingDragDay = null;
+        this.onResizeMoveBound = (ev) => this.onResizeMove(ev);
+        this.onResizeEndBound = () => this.onResizeEnd();
+        onWillStart(async () => {
+            await this.loadApp();
+            if (this.isStaffRole) {
+                this._staffPoll = window.setInterval(() => {
+                    if (["orders", "calendar"].includes(this.state.tab)) {
+                        this.loadApp(true);
+                    }
+                }, 5000);
+            }
+        });
+        onWillUnmount(() => {
+            window.removeEventListener("mousemove", this.onResizeMoveBound);
+            window.removeEventListener("mouseup", this.onResizeEndBound);
+            if (this._dragOverRaf) {
+                cancelAnimationFrame(this._dragOverRaf);
+            }
+            if (this._staffPoll) {
+                window.clearInterval(this._staffPoll);
+            }
+        });
     }
 
     emptyPayload() {
         return {
+            role: "guest",
+            session: { role: "guest", uid: false, is_public: true },
             stats: {},
             current_week: null,
             weeks: [],
@@ -55,14 +159,99 @@ export class RefugeControlCenter extends Component {
 
     get tabs() {
         return [
-            { id: "overview", label: "Vue d'ensemble", icon: "fa-compass" },
-            { id: "orders", label: "Commandes", icon: "fa-glass-water" },
-            { id: "tables", label: "Tables", icon: "fa-table-list" },
-            { id: "stock", label: "Stock", icon: "fa-boxes-stacked" },
-            { id: "customers", label: "Clients", icon: "fa-users" },
-            { id: "team", label: "Equipe", icon: "fa-user-group" },
-            { id: "planning", label: "Planning", icon: "fa-calendar-days" },
+            { id: "overview", label: "Vue d'ensemble", shortLabel: "Accueil", icon: "fa-compass" },
+            { id: "orders", label: "Commandes", shortLabel: "Cmd", icon: "fa-glass-water" },
+            { id: "tables", label: "Tables", shortLabel: "Tables", icon: "fa-table-list" },
+            { id: "order", label: "Commander", shortLabel: "Menu", icon: "fa-utensils" },
+            { id: "profile", label: "Mon profil", shortLabel: "Profil", icon: "fa-user" },
+            { id: "stock", label: "Stock", shortLabel: "Stock", icon: "fa-boxes-stacked" },
+            { id: "customers", label: "Clients", shortLabel: "Clients", icon: "fa-users" },
+            { id: "team", label: "Equipe", shortLabel: "Equipe", icon: "fa-user-group" },
+            { id: "calendar", label: "Calendrier", shortLabel: "Agenda", icon: "fa-calendar-days" },
         ];
+    }
+
+    get role() {
+        return this.state.payload?.session?.role || this.state.payload?.role || "guest";
+    }
+
+    get showTableStaffTools() {
+        return this.role === "employee" || this.role === "admin";
+    }
+
+    get visibleTabs() {
+        const byRole = {
+            guest: ["tables", "order"],
+            client: ["tables", "order", "profile"],
+            employee: ["orders", "calendar", "team", "tables"],
+            admin: ["overview", "orders", "calendar", "team", "tables", "stock", "customers"],
+        };
+        const allowed = new Set(byRole[this.role] || byRole.guest);
+        return this.tabs.filter((tab) => allowed.has(tab.id));
+    }
+
+    get activeTabLabel() {
+        const tab = this.visibleTabs.find((t) => t.id === this.state.tab) || this.tabs.find((t) => t.id === this.state.tab);
+        return tab ? tab.label : "Refuge";
+    }
+
+    get sessionProfile() {
+        return this.state.payload?.session?.profile || null;
+    }
+
+    get profileOrders() {
+        return this.sessionProfile?.orders || [];
+    }
+
+    get isLoggedIn() {
+        return Boolean(this.state.payload?.session?.uid);
+    }
+
+    get canEditCalendar() {
+        return this.role === "admin";
+    }
+
+    get canEditTeam() {
+        return this.role === "admin";
+    }
+
+    get canManagePlanning() {
+        return this.role === "admin";
+    }
+
+    get currentEmployeeId() {
+        return Number(this.state.payload?.session?.employee_id || 0);
+    }
+
+    get isEmployeeView() {
+        return this.role === "employee" && this.currentEmployeeId > 0;
+    }
+
+    get isStaffRole() {
+        return this.role === "employee" || this.role === "admin";
+    }
+
+    get currentWeekInfo() {
+        return this.state.payload?.current_week || null;
+    }
+
+    get calendarWeekLabel() {
+        const monday = parseLocalDate(this.state.calendarWeekStart);
+        const sunday = new Date(monday);
+        sunday.setDate(monday.getDate() + 6);
+        return `${this.formatDate(this.state.calendarWeekStart)} – ${this.formatDate(formatLocalDate(sunday))}`;
+    }
+
+    get orderCustomerName() {
+        return this.sessionProfile?.name || "";
+    }
+
+    get orderTableName() {
+        return this.state.orderTableName;
+    }
+
+    get isClientLoggedIn() {
+        return this.role === "client" && this.isLoggedIn;
     }
 
     get statCards() {
@@ -130,17 +319,138 @@ export class RefugeControlCenter extends Component {
     }
 
     get overviewOrders() {
-        return (this.state.payload.orders || []).slice(0, 6);
+        return (this.state.payload.orders || []).slice(0, 8);
+    }
+
+    get overviewRefreshLabel() {
+        const raw = this.state.payload?.generated_at;
+        return raw ? this.formatDateTime(raw) : "—";
+    }
+
+    get overviewKpis() {
+        const stats = this.state.payload?.stats || {};
+        return [
+            { id: "pending", label: "En attente", value: stats.pending_orders || 0, tone: "amber", hint: "Commandes a prendre en charge" },
+            { id: "preparing", label: "En preparation", value: stats.preparing_orders || 0, tone: "gold", hint: "En cours en cuisine / bar" },
+            { id: "ready", label: "Pretes", value: stats.ready_orders || 0, tone: "forest", hint: "A servir en salle" },
+            { id: "tables", label: "Tables actives", value: stats.active_tables || 0, tone: "night", hint: "Tables avec commande en cours" },
+            { id: "stock", label: "Stocks critiques", value: stats.low_stock_products || 0, tone: "coral", hint: "Produits sous le seuil minimum" },
+            { id: "loyalty", label: "Clients actifs", value: stats.loyalty_clients || 0, tone: "plum", hint: "Fidelite (50 pts et +)" },
+        ];
+    }
+
+    get overviewUncoveredHours() {
+        return Number(this.currentWeek?.uncovered_hours || 0);
+    }
+
+    get overviewTeamRows() {
+        return (this.state.payload?.employees || []).map((employee) => ({
+            ...employee,
+            hours_ratio: employee.weekly_hours
+                ? Math.min(100, Math.round((employee.shift_hours / employee.weekly_hours) * 100))
+                : 0,
+        }));
+    }
+
+    get teamWeekdays() {
+        return [0, 1, 2, 3, 4, 5, 6];
+    }
+
+    onOverviewKpiClick(kpiId) {
+        const routes = {
+            pending: () => {
+                this.setOrderFilter("pending");
+                this.selectTab("orders");
+            },
+            preparing: () => {
+                this.setOrderFilter("preparing");
+                this.selectTab("orders");
+            },
+            ready: () => {
+                this.setOrderFilter("ready");
+                this.selectTab("orders");
+            },
+            tables: () => this.selectTab("tables"),
+            stock: () => {
+                this.setStockFilter("low");
+                this.selectTab("stock");
+            },
+            loyalty: () => {
+                this.setCustomerFilter("active");
+                this.selectTab("customers");
+            },
+        };
+        routes[kpiId]?.();
+    }
+
+    availabilityFullLabel(employee, weekday) {
+        const code = this.availabilityBadge(employee, weekday);
+        return (
+            {
+                "✓": "Disponible",
+                "~": "Sur demande",
+                "✕": "Indisponible",
+            }[code] || "Indisponible"
+        );
+    }
+
+    weekdayFullLabel(day) {
+        return (
+            {
+                0: "Lundi",
+                1: "Mardi",
+                2: "Mercredi",
+                3: "Jeudi",
+                4: "Vendredi",
+                5: "Samedi",
+                6: "Dimanche",
+            }[Number(day)] || ""
+        );
+    }
+
+    weekStateLabel(state) {
+        return (
+            {
+                draft: "Brouillon",
+                validated: "Validee",
+                archived: "Archivee",
+            }[state] || state
+        );
     }
 
     async loadApp(silent = false) {
         if (!silent) {
             this.state.loading = true;
         }
-        const payload = await this.orm.call("refuge.app.service", "get_app_payload", [this.state.activeWeekId || false]);
-        this.state.payload = payload;
-        this.state.activeWeekId = payload.active_week_id || payload.weeks[0]?.id || null;
-        this.state.loading = false;
+        this.state.loadError = null;
+        try {
+            const payload = await refugeApiCall("get_app_payload", [this.state.calendarWeekStart]);
+            this.state.payload = payload;
+            this.state.activeWeekId = payload.active_week_id || null;
+            if (payload.calendar_week_start) {
+                this.state.calendarWeekStart = String(payload.calendar_week_start).split("T")[0];
+            }
+            if (this.state.orderToken) {
+                const table = (payload.tables || []).find((item) => item.token === this.state.orderToken);
+                if (table) {
+                    this.state.orderTableName = table.name;
+                }
+            }
+            if (!this.visibleTabs.some((tab) => tab.id === this.state.tab)) {
+                this.state.tab = this.visibleTabs[0]?.id || "tables";
+            }
+        } catch (error) {
+            console.error("Refuge app load failed:", error);
+            this.state.loadError = "Impossible de charger l'application. Rechargez la page.";
+            this.state.payload = {
+                ...this.emptyPayload(),
+                role: "guest",
+                session: { role: "guest", uid: false, is_public: true },
+            };
+            this.state.tab = "tables";
+        } finally {
+            this.state.loading = false;
+        }
     }
 
     async refresh() {
@@ -165,9 +475,168 @@ export class RefugeControlCenter extends Component {
     }
 
     async setOrderState(order, targetState) {
-        await this.orm.call("refuge.app.service", "set_order_state", [order.id, targetState]);
-        await this.loadApp(true);
-        this.addToast(`Commande ${order.name} mise a jour.`, "success");
+        try {
+            await this.orm.call("refuge.app.service", "set_order_state", [order.id, targetState]);
+            await this.loadApp(true);
+            this.addToast(`Commande ${order.name} mise a jour.`, "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+        }
+    }
+
+    extractOdooError(error) {
+        return error?.data?.message || error?.message || "Operation impossible.";
+    }
+
+    buildShiftValues(shiftLike) {
+        const endsNextDay = Boolean(
+            shiftLike.end_ends_next_day ?? shiftEndsNextDay(shiftLike.end_hour)
+        );
+        const endClock = shiftLike.end_clock_hour ?? clockHourFromSlot(shiftLike.end_hour);
+        return {
+            week_id: this.state.activeWeekId,
+            employee_id: Number(shiftLike.employee_id),
+            role: shiftLike.role || "Equipe",
+            date: shiftLike.date,
+            start_hour: Number(shiftLike.start_hour),
+            end_hour: slotHourFromClock(endClock, endsNextDay),
+            state: shiftLike.state || "proposed",
+        };
+    }
+
+    normalizeShiftDraft(draft) {
+        const endSlot = Number(draft.end_hour ?? 18);
+        const endsNextDay = draft.end_ends_next_day ?? shiftEndsNextDay(endSlot);
+        const endClock = draft.end_clock_hour ?? clockHourFromSlot(endSlot);
+        return {
+            ...draft,
+            end_ends_next_day: endsNextDay,
+            end_clock_hour: endClock,
+            end_hour: slotHourFromClock(endClock, endsNextDay),
+        };
+    }
+
+    async validateShiftValues(values, shiftId = false) {
+        return this.orm.call("refuge.app.service", "validate_shift", [values, shiftId]);
+    }
+
+    async persistShift(values, shiftId = false) {
+        return this.orm.call("refuge.app.service", "save_shift", [values, shiftId]);
+    }
+
+    async checkShiftLegal(values, shiftId = false) {
+        const result = await this.validateShiftValues(values, shiftId);
+        if (!result?.ok) {
+            this.addToast(result.message, "info");
+            return false;
+        }
+        return true;
+    }
+
+    get calendarPlanningActions() {
+        return [
+            {
+                id: "generate",
+                label: "Generer",
+                description:
+                    "Lance l'algorithme : propose des creneaux selon disponibilites, preferences et contraintes legales (20 h/sem., 10 h/jour, 11 h de repos).",
+                tone: "ghost",
+            },
+            {
+                id: "template",
+                label: "Reprendre le modele",
+                description:
+                    "Efface les creneaux de la semaine et recopie l'emploi du temps type (societe). Ignore si la semaine est marquee personnalisee.",
+                tone: "ghost",
+            },
+            {
+                id: "validate",
+                label: "Valider",
+                description:
+                    "Passe la semaine en etat valide (planning fige cote metier, sans modifier les horaires).",
+                tone: "success",
+            },
+        ];
+    }
+
+    toggleCalendarMenu() {
+        this.state.calendarMenuOpen = !this.state.calendarMenuOpen;
+    }
+
+    async runCalendarPlanningAction(actionId) {
+        if (actionId === "generate") {
+            await this.generatePlanningWeek();
+        } else if (actionId === "template") {
+            await this.applyTemplateToWeek();
+        } else if (actionId === "validate") {
+            await this.validatePlanningWeek();
+        }
+    }
+
+    closeCalendarMenu() {
+        this.state.calendarMenuOpen = false;
+    }
+
+    async generatePlanningWeek() {
+        try {
+            await this.orm.call("refuge.app.service", "generate_planning_week", [this.state.calendarWeekStart]);
+            this.closeCalendarMenu();
+            await this.loadApp(true);
+            this.addToast("Planning genere automatiquement.", "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+        }
+    }
+
+    async validatePlanningWeek() {
+        try {
+            await this.orm.call("refuge.app.service", "validate_planning_week", [this.state.calendarWeekStart]);
+            this.closeCalendarMenu();
+            await this.loadApp(true);
+            this.addToast("Semaine validee.", "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+        }
+    }
+
+    async applyTemplateToWeek() {
+        try {
+            await this.orm.call("refuge.app.service", "apply_template_to_week", [this.state.calendarWeekStart]);
+            this.closeCalendarMenu();
+            await this.loadApp(true);
+            this.addToast("Modele hebdomadaire reapplique.", "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+        }
+    }
+
+    async saveWeekAsDefaultTemplate() {
+        if (!this.canEditCalendar) {
+            return;
+        }
+        const shiftCount = (this.state.payload.shifts || []).length;
+        if (!shiftCount) {
+            this.addToast("Aucun creneau sur cette semaine a enregistrer.", "info");
+            return;
+        }
+        const label = this.calendarWeekLabel || "cette semaine";
+        if (
+            !window.confirm(
+                `Enregistrer le planning de ${label} comme emploi du temps type par defaut ?\n\nLes futures semaines non personnalisees utiliseront ce modele via « Reprendre modele ».`
+            )
+        ) {
+            return;
+        }
+        try {
+            await this.orm.call("refuge.app.service", "save_week_as_default_template", [
+                this.state.calendarWeekStart,
+            ]);
+            this.closeCalendarMenu();
+            await this.loadApp(true);
+            this.addToast("Planning enregistre comme modele par defaut.", "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+        }
     }
 
     async copyUrl(url) {
@@ -189,27 +658,85 @@ export class RefugeControlCenter extends Component {
         window.open(url, "_blank", "noopener");
     }
 
-    async selectWeek(event) {
-        this.state.activeWeekId = Number(event.target.value);
+    async moveWeek(direction) {
+        this.closeCalendarMenu();
+        const monday = parseLocalDate(this.state.calendarWeekStart);
+        monday.setDate(monday.getDate() + Number(direction) * 7);
+        this.state.calendarWeekStart = formatLocalDate(monday);
         await this.loadApp(true);
     }
 
-    async generateWeek() {
-        if (!this.state.activeWeekId) {
-            return;
-        }
-        await this.orm.call("refuge.schedule.week", "action_generate_proposal", [[this.state.activeWeekId]]);
+    async goToCurrentWeek() {
+        this.closeCalendarMenu();
+        this.state.calendarWeekStart = formatLocalDate(mondayOf(new Date()));
         await this.loadApp(true);
-        this.addToast("Planning genere.", "success");
     }
 
-    async validateWeek() {
-        if (!this.state.activeWeekId) {
+    openTableOrder(table) {
+        this.state.orderToken = table.token;
+        this.state.orderTableName = table.name;
+        const url = new URL(window.location.href);
+        url.searchParams.set("table", table.token);
+        window.history.replaceState({}, "", url);
+        this.selectTab("order");
+    }
+
+    setAuthField(field, value) {
+        this.state.auth[field] = value;
+    }
+
+    setAuthPanel(panel) {
+        this.state.auth.panel = panel;
+    }
+
+    async login() {
+        const { email, password } = this.state.auth;
+        if (!email || !password) {
             return;
         }
-        await this.orm.call("refuge.schedule.week", "action_validate", [[this.state.activeWeekId]]);
-        await this.loadApp(true);
-        this.addToast("Planning valide.", "success");
+        this.state.auth.submitting = true;
+        try {
+            await this.rpc("/web/session/authenticate", {
+                db: session.db,
+                login: email.trim(),
+                password,
+            });
+            window.location.reload();
+        } catch (_error) {
+            this.addToast("Identifiants incorrects.", "info");
+        } finally {
+            this.state.auth.submitting = false;
+        }
+    }
+
+    async register() {
+        const { name, email, password, phone } = this.state.auth;
+        if (!name || !email || !password) {
+            return;
+        }
+        this.state.auth.submitting = true;
+        try {
+            await refugeApiCall("register_client", [name.trim(), email.trim(), password, phone]);
+            await this.rpc("/web/session/authenticate", {
+                db: session.db,
+                login: email.trim(),
+                password,
+            });
+            window.location.reload();
+        } catch (error) {
+            this.addToast(error?.data?.message || "Inscription impossible.", "info");
+        } finally {
+            this.state.auth.submitting = false;
+        }
+    }
+
+    async logout() {
+        await this.rpc("/web/session/destroy");
+        const url = new URL(window.location.origin + "/refuge/app");
+        if (this.state.orderToken) {
+            url.searchParams.set("table", this.state.orderToken);
+        }
+        window.location.href = url.toString();
     }
 
     getAvailability(employee, weekday) {
@@ -219,12 +746,12 @@ export class RefugeControlCenter extends Component {
     availabilityBadge(employee, weekday) {
         const info = this.getAvailability(employee, weekday);
         if (!info) {
-            return "X";
+            return "✕";
         }
         return {
-            available: "O",
+            available: "✓",
             on_request: "~",
-            unavailable: "X",
+            unavailable: "✕",
         }[info.availability];
     }
 
@@ -233,13 +760,16 @@ export class RefugeControlCenter extends Component {
         return info?.availability || "unavailable";
     }
 
-    async changeAvailability(employeeId, weekday, event) {
+    async changeAvailability(employeeId, weekday, availability) {
+        if (!this.canEditTeam) {
+            return;
+        }
         const employee = this.state.payload.employees.find((item) => item.id === employeeId);
         const current = this.getAvailability(employee, weekday);
         const values = {
             employee_id: employeeId,
             weekday: String(weekday),
-            availability: event.target.value,
+            availability,
         };
         if (current?.id) {
             await this.orm.write("refuge.employee.availability", [current.id], values);
@@ -249,37 +779,114 @@ export class RefugeControlCenter extends Component {
         await this.loadApp(true);
     }
 
-    async addShift() {
-        const employee = this.state.payload.employees[0];
-        const week = this.currentWeek;
-        if (!employee || !week) {
+    async cycleAvailability(employee, weekday) {
+        if (!this.canEditTeam) {
             return;
         }
-        await this.orm.create("refuge.schedule.shift", [
-            {
-                week_id: this.state.activeWeekId,
-                employee_id: employee.id,
-                date: week.week_start,
-                role: employee.job_label || "Equipe",
+        const order = ["unavailable", "available", "on_request"];
+        const current = this.getAvailability(employee, weekday);
+        const currentValue = current?.availability || "unavailable";
+        const nextIndex = (order.indexOf(currentValue) + 1) % order.length;
+        await this.changeAvailability(employee.id, weekday, order[nextIndex]);
+    }
+
+    isOwnShift(shift) {
+        return this.isEmployeeView && Number(shift.employee_id) === this.currentEmployeeId;
+    }
+
+    collectShiftBlocks() {
+        const blocks = (this.state.payload.shifts || []).map((shift) => ({
+            date: shift.date,
+            start: Number(shift.start_hour),
+            end: Number(shift.end_hour),
+        }));
+        const draft = this.state.modal.draft;
+        if (this.state.modal.open && draft?.date) {
+            blocks.push({
+                date: draft.date,
+                start: Number(draft.start_hour),
+                end: Number(draft.end_hour),
+            });
+        }
+        return blocks;
+    }
+
+    suggestNextShiftDraft() {
+        const employee = this.state.payload.employees?.[0];
+        if (!employee) {
+            return null;
+        }
+        const blocks = this.collectShiftBlocks();
+        const weekDays = this.planningWeekDays;
+        const base = {
+            employee_id: String(employee.id),
+            role: employee.job_label || "Equipe",
+            state: "proposed",
+        };
+
+        if (!blocks.length) {
+            const day = weekDays.find((entry) => !this.isDayClosed(entry)) || weekDays[0];
+            return this.normalizeShiftDraft({
+                ...base,
+                date: day?.date || this.state.calendarWeekStart,
                 start_hour: 10,
-                end_hour: 17.5,
-                state: "proposed",
-            },
-        ]);
-        await this.loadApp(true);
+                end_clock_hour: 17.5,
+                end_ends_next_day: false,
+            });
+        }
+
+        for (const day of weekDays) {
+            if (this.isDayClosed(day)) {
+                continue;
+            }
+            const dayBlocks = blocks.filter((block) => block.date === day.date);
+            const start = dayBlocks.length ? Math.max(...dayBlocks.map((block) => block.end)) : 10;
+            const duration = dayBlocks.length ? 1.5 : 7.5;
+            const end = Math.min(start + duration, this.calendarEndHour());
+            if (end - start >= 0.5 && start < this.calendarEndHour()) {
+                const endsNextDay = end > 24.001;
+                return this.normalizeShiftDraft({
+                    ...base,
+                    date: day.date,
+                    start_hour: start,
+                    end_clock_hour: clockHourFromSlot(end),
+                    end_ends_next_day: endsNextDay,
+                });
+            }
+        }
+
+        const fallbackDay = weekDays[0];
+        return this.normalizeShiftDraft({
+            ...base,
+            date: fallbackDay?.date || this.state.calendarWeekStart,
+            start_hour: 10,
+            end_clock_hour: 11.5,
+            end_ends_next_day: false,
+        });
+    }
+
+    addShift() {
+        if (!this.canEditCalendar) {
+            return;
+        }
+        const draft = this.suggestNextShiftDraft();
+        if (!draft) {
+            return;
+        }
+        this.openModal(null, draft);
     }
 
     get planningWeekDays() {
-        if (!this.currentWeek?.week_start) {
+        if (!this.state.calendarWeekStart) {
             return [];
         }
-        const monday = new Date(`${this.currentWeek.week_start}T00:00:00`);
+        const monday = parseLocalDate(this.state.calendarWeekStart);
         return [0, 1, 2, 3, 4, 5, 6].map((offset) => {
             const current = new Date(monday);
             current.setDate(monday.getDate() + offset);
             return {
-                weekday: (offset + 1) % 7,
-                date: current.toISOString().slice(0, 10),
+                weekday: offset,
+                date: formatLocalDate(current),
                 label: new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }).format(
                     current
                 ),
@@ -291,6 +898,42 @@ export class RefugeControlCenter extends Component {
         return (this.state.payload.opening_slots || []).filter((slot) => Number(slot.weekday) === Number(weekday));
     }
 
+    isDayClosed(day) {
+        return this.slotsForWeekday(day.weekday).length === 0;
+    }
+
+    dayHeaderClasses(day) {
+        const classes = ["rfcc-calendar__day"];
+        if (this.isDayClosed(day)) {
+            classes.push("rfcc-calendar__day--closed");
+        }
+        return classes.join(" ");
+    }
+
+    dayColumnClasses(day) {
+        const classes = ["rfcc-calendar__col"];
+        if (this.isDayClosed(day)) {
+            classes.push("rfcc-calendar__col--closed");
+        }
+        return classes.join(" ");
+    }
+
+    calendarColumnStyle(day) {
+        return `min-height:${this.calendarColumnHeightPx()}px`;
+    }
+
+    sameShiftId(leftId, rightId) {
+        return +leftId === +rightId;
+    }
+
+    isShiftResizing(shift) {
+        return this.state.resizePreview && this.sameShiftId(this.state.resizePreview.shiftId, shift.id);
+    }
+
+    canDragShift(shift) {
+        return this.canEditCalendar && !this.isShiftResizing(shift);
+    }
+
     shiftsForDay(date) {
         return (this.state.payload.shifts || []).filter((shift) => shift.date === date);
     }
@@ -299,69 +942,256 @@ export class RefugeControlCenter extends Component {
         const events = this.shiftsForDay(date)
             .slice()
             .sort((a, b) => (a.start_hour - b.start_hour) || (a.end_hour - b.end_hour) || (a.id - b.id));
-        const laneEnd = [];
-        const withLane = [];
-        for (const event of events) {
-            let lane = laneEnd.findIndex((endHour) => endHour <= event.start_hour);
-            if (lane === -1) {
-                lane = laneEnd.length;
-                laneEnd.push(event.end_hour);
-            } else {
-                laneEnd[lane] = event.end_hour;
-            }
-            withLane.push({ ...event, _lane: lane, _laneCount: Math.max(laneEnd.length, 1) });
+        if (!events.length) {
+            return [];
         }
-        return withLane;
+        const clusters = [];
+        let cluster = [];
+        let clusterEnd = -Infinity;
+        for (const event of events) {
+            if (cluster.length && event.start_hour >= clusterEnd - 0.001) {
+                clusters.push(cluster);
+                cluster = [];
+                clusterEnd = -Infinity;
+            }
+            cluster.push(event);
+            clusterEnd = Math.max(clusterEnd, event.end_hour);
+        }
+        if (cluster.length) {
+            clusters.push(cluster);
+        }
+        const result = [];
+        for (const group of clusters) {
+            const laneEnds = [];
+            const placed = group.map((event) => {
+                let lane = laneEnds.findIndex((endHour) => endHour <= event.start_hour + 0.001);
+                if (lane === -1) {
+                    lane = laneEnds.length;
+                    laneEnds.push(event.end_hour);
+                } else {
+                    laneEnds[lane] = event.end_hour;
+                }
+                return { event, lane };
+            });
+            const laneCount = laneEnds.length;
+            for (const { event, lane } of placed) {
+                result.push({ ...event, _lane: lane, _laneCount: laneCount });
+            }
+        }
+        return result;
+    }
+
+    calendarEndHour() {
+        let max = CALENDAR_END_HOUR_DEFAULT;
+        for (const slot of this.state.payload?.opening_slots || []) {
+            max = Math.max(max, Math.ceil(Number(slot.end_hour) || 0));
+        }
+        for (const shift of this.state.payload?.shifts || []) {
+            let end = Number(shift.end_hour) || 0;
+            if (this.state.resizePreview && this.sameShiftId(this.state.resizePreview.shiftId, shift.id)) {
+                end = Number(this.state.resizePreview.endHour) || end;
+            }
+            max = Math.max(max, Math.ceil(end));
+        }
+        const draft = this.state.modal?.draft;
+        if (this.state.modal?.open && draft?.end_hour) {
+            max = Math.max(max, Math.ceil(Number(draft.end_hour)));
+        }
+        return max;
     }
 
     planningHours() {
         const hours = [];
-        for (let hour = 10; hour <= 25; hour += 1) {
+        for (let hour = CALENDAR_START_HOUR; hour <= this.calendarEndHour(); hour += 1) {
             hours.push(hour);
         }
         return hours;
     }
 
+    calendarColumnHeightPx() {
+        return (this.calendarEndHour() - CALENDAR_START_HOUR) * CALENDAR_PX_PER_HOUR;
+    }
+
+    topPxFromHour(hour) {
+        return (hour - CALENDAR_START_HOUR) * CALENDAR_PX_PER_HOUR;
+    }
+
+    hourFromPointerY(relativeY, containerHeight) {
+        const totalHours = this.calendarEndHour() - CALENDAR_START_HOUR;
+        const rawHour = CALENDAR_START_HOUR + (relativeY / containerHeight) * totalHours;
+        return Math.round(rawHour * 2) / 2;
+    }
+
     shiftStyle(shift) {
-        const pxPerHour = 44;
-        const top = (shift.start_hour - 10) * pxPerHour;
-        const height = Math.max((shift.end_hour - shift.start_hour) * pxPerHour, 22);
+        const previewEnd =
+            this.state.resizePreview && Number(this.state.resizePreview.shiftId) === Number(shift.id)
+                ? this.state.resizePreview.endHour
+                : shift.end_hour;
+        const top = this.topPxFromHour(shift.start_hour);
+        const height = Math.max((previewEnd - shift.start_hour) * CALENDAR_PX_PER_HOUR, 24);
         const laneCount = shift._laneCount || 1;
         const lane = shift._lane || 0;
-        const colWidth = 100 / laneCount;
-        const leftPercent = lane * colWidth;
-        return `top:${top}px;height:${height}px;left:calc(${leftPercent}% + 4px);width:calc(${colWidth}% - 8px);`;
+        const gap = 3;
+        const colWidth = (100 - gap * 2) / laneCount;
+        const leftPercent = gap + lane * colWidth;
+        return `top:${top}px;height:${height}px;left:calc(${leftPercent}%);width:calc(${colWidth}% - 2px);`;
+    }
+
+    isShiftDragging(shift) {
+        return Number(this.state.dragPreview?.shiftId) === Number(shift.id);
+    }
+
+    shiftSchedulingMessage(shift) {
+        return this.shiftSchedulingWarning(shift)?.message || "";
+    }
+
+    shiftEventClasses(shift) {
+        const classes = ["rfcc-calendar__event"];
+        if (this.isEmployeeView && !this.isOwnShift(shift)) {
+            classes.push("rfcc-calendar__event--muted");
+        } else {
+            classes.push(this.shiftColorClass(shift));
+            if (this.isOwnShift(shift)) {
+                classes.push("rfcc-calendar__event--mine");
+            }
+        }
+        const warning = this.shiftSchedulingWarning(shift);
+        if (warning?.level === "unavailable") {
+            classes.push("rfcc-calendar__event--unavailable");
+        } else if (warning?.level === "preference") {
+            classes.push("rfcc-calendar__event--warning");
+        }
+        if (this.isShiftDragging(shift)) {
+            classes.push("rfcc-calendar__event--ghost");
+        }
+        return classes.join(" ");
+    }
+
+    displayedEndHour(shift) {
+        if (this.state.resizePreview && Number(this.state.resizePreview.shiftId) === Number(shift.id)) {
+            return this.state.resizePreview.endHour;
+        }
+        return shift.end_hour;
     }
 
     shiftColorClass(shift) {
         const colors = [
-            "rfcc-time-calendar__event--blue",
-            "rfcc-time-calendar__event--green",
-            "rfcc-time-calendar__event--orange",
-            "rfcc-time-calendar__event--purple",
-            "rfcc-time-calendar__event--teal",
-        ];
-        const idx = (shift.employee_id || shift.id || 0) % colors.length;
-        return colors[idx];
-    }
-
-    shiftColorClass(shift) {
-        const colors = [
-            "rfcc-time-calendar__event--blue",
-            "rfcc-time-calendar__event--green",
-            "rfcc-time-calendar__event--orange",
-            "rfcc-time-calendar__event--purple",
-            "rfcc-time-calendar__event--teal",
+            "rfcc-calendar__event--blue",
+            "rfcc-calendar__event--green",
+            "rfcc-calendar__event--orange",
+            "rfcc-calendar__event--purple",
+            "rfcc-calendar__event--teal",
         ];
         const idx = (shift.employee_id || shift.id || 0) % colors.length;
         return colors[idx];
     }
 
     openingStyle(slot) {
-        const pxPerHour = 44;
-        const top = (slot.start_hour - 10) * pxPerHour;
-        const height = Math.max((slot.end_hour - slot.start_hour) * pxPerHour, 12);
+        const top = this.topPxFromHour(slot.start_hour);
+        const height = Math.max((slot.end_hour - slot.start_hour) * CALENDAR_PX_PER_HOUR, 12);
         return `top:${top}px;height:${height}px;`;
+    }
+
+    getEmployeeById(employeeId) {
+        return (this.state.payload.employees || []).find((employee) => Number(employee.id) === Number(employeeId));
+    }
+
+    getPlanningDay(date) {
+        return this.planningWeekDays.find((day) => day.date === date);
+    }
+
+    getAvailabilityForShift(employeeId, date) {
+        const employee = this.getEmployeeById(employeeId);
+        const day = this.getPlanningDay(date);
+        if (!employee || !day) {
+            return null;
+        }
+        return this.getAvailability(employee, day.weekday);
+    }
+
+    shiftSchedulingWarning(shift) {
+        const day = this.getPlanningDay(shift.date);
+        if (day && this.isDayClosed(day)) {
+            return {
+                level: "unavailable",
+                message: "Jour ferme (etablissement ferme ce jour-la).",
+            };
+        }
+        const info = this.getAvailabilityForShift(shift.employee_id, shift.date);
+        if (!info || info.availability === "unavailable") {
+            return {
+                level: "unavailable",
+                message: "Employe indisponible ce jour-la.",
+            };
+        }
+        if (info.availability === "on_request") {
+            return {
+                level: "unavailable",
+                message: "Disponible sur demande uniquement ce jour-la.",
+            };
+        }
+        const prefStart = info.preferred_start;
+        const prefEnd = info.preferred_end;
+        if (prefStart != null && prefEnd != null) {
+            if (shift.start_hour < prefStart || shift.end_hour > prefEnd) {
+                return {
+                    level: "preference",
+                    message: `Hors horaires preferes (${this.formatHour(prefStart)} – ${this.formatHour(prefEnd)}).`,
+                };
+            }
+        }
+        return null;
+    }
+
+    modalSchedulingHint() {
+        const draft = this.state.modal.draft;
+        if (!draft.employee_id || !draft.date || !this.state.activeWeekId) {
+            return "";
+        }
+        const fakeShift = {
+            employee_id: Number(draft.employee_id),
+            date: draft.date,
+            start_hour: Number(draft.start_hour),
+            end_hour: Number(draft.end_hour),
+        };
+        const hints = [];
+        const availability = this.shiftSchedulingWarning(fakeShift);
+        if (availability?.message) {
+            hints.push(availability.message);
+        }
+        if (this._modalLegalHint) {
+            hints.push(this._modalLegalHint);
+        }
+        return hints.join(" ");
+    }
+
+    async refreshModalLegalHint() {
+        const draft = this.state.modal.draft;
+        if (!draft.employee_id || !draft.date || !this.state.activeWeekId) {
+            this._modalLegalHint = "";
+            return;
+        }
+        try {
+            const values = this.buildShiftValues(draft);
+            const result = await this.validateShiftValues(values, this.state.modal.entryId);
+            this._modalLegalHint = result?.ok ? "" : result.message;
+        } catch {
+            this._modalLegalHint = "";
+        }
+    }
+
+    dayAvailabilityLabel(day) {
+        const unavailable = (this.state.payload.employees || []).filter((employee) => {
+            const info = this.getAvailability(employee, day.weekday);
+            return info?.availability === "unavailable";
+        });
+        if (!unavailable.length) {
+            return "";
+        }
+        if (unavailable.length === 1) {
+            return `${unavailable[0].name} indisponible`;
+        }
+        return `${unavailable.length} employes indisponibles`;
     }
 
     isSlotCoveredByBarman(date, slot) {
@@ -384,57 +1214,281 @@ export class RefugeControlCenter extends Component {
         if (!employee || !this.state.activeWeekId) {
             return;
         }
-        this.openModal(null, {
-            employee_id: String(employee.id),
-            role: employee.job_label || "Equipe",
-            date,
-            start_hour: slot.start_hour,
-            end_hour: slot.end_hour,
-            state: "proposed",
-        });
+        this.openModal(
+            null,
+            this.normalizeShiftDraft({
+                employee_id: String(employee.id),
+                role: employee.job_label || "Equipe",
+                date,
+                start_hour: slot.start_hour,
+                end_clock_hour: clockHourFromSlot(slot.end_hour),
+                end_ends_next_day: shiftEndsNextDay(slot.end_hour),
+                state: "proposed",
+            })
+        );
     }
 
     onCalendarSlotClick(ev, day) {
+        if (!this.canEditCalendar || this.state.isDragging || this.skipNextColumnClick) {
+            this.skipNextColumnClick = false;
+            return;
+        }
+        if (ev.target.closest(".rfcc-calendar__event")) {
+            return;
+        }
         const slotContainer = ev.currentTarget.getBoundingClientRect();
         const relativeY = Math.max(0, Math.min(ev.clientY - slotContainer.top, slotContainer.height));
-        const totalMinutes = ((relativeY / slotContainer.height) * (25 - 10) * 60);
-        const rounded = Math.round(totalMinutes / 30) * 30;
-        const startHour = 10 + (rounded / 60);
-        const endHour = Math.min(startHour + 1, 25);
+        const startHour = this.hourFromPointerY(relativeY, slotContainer.height);
+        const endHour = Math.min(startHour + 1, this.calendarEndHour());
         const employee = (this.state.payload.employees || []).find((entry) =>
             (entry.job_label || "").toLowerCase().includes("barman")
         ) || this.state.payload.employees[0];
         if (!employee) {
             return;
         }
-        this.openModal(null, {
-            employee_id: String(employee.id),
-            role: employee.job_label || "Equipe",
+        this.openModal(
+            null,
+            this.normalizeShiftDraft({
+                employee_id: String(employee.id),
+                role: employee.job_label || "Equipe",
+                date: day.date,
+                start_hour: startHour,
+                end_clock_hour: clockHourFromSlot(endHour),
+                end_ends_next_day: shiftEndsNextDay(endHour),
+                state: "proposed",
+            })
+        );
+    }
+
+    onEntryDragStart(ev, shift) {
+        if (this.state.resizePreview || this.resizeSession) {
+            ev.preventDefault();
+            return;
+        }
+        ev.stopPropagation();
+        this.state.isDragging = true;
+        const duration = Math.max((shift.end_hour || 0) - (shift.start_hour || 0), 0.5);
+        this.state.dragPreview = {
+            shiftId: Number(shift.id),
+            duration,
+            date: shift.date || "",
+            top: `${this.topPxFromHour(shift.start_hour)}px`,
+            height: `${duration * CALENDAR_PX_PER_HOUR}px`,
+        };
+        ev.dataTransfer.setData("text/plain", String(shift.id));
+        ev.dataTransfer.effectAllowed = "move";
+        if (ev.dataTransfer.setDragImage) {
+            const ghost = document.createElement("div");
+            ghost.className = "rfcc-calendar__drag-ghost";
+            ghost.textContent = shift.employee_name || "Creneau";
+            document.body.appendChild(ghost);
+            ev.dataTransfer.setDragImage(ghost, 20, 12);
+            requestAnimationFrame(() => ghost.remove());
+        }
+    }
+
+    onColumnDragOver(ev, day) {
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "move";
+        if (!this.state.dragPreview) {
+            return;
+        }
+        this._pendingDragDay = day;
+        this._pendingDragClientY = ev.clientY;
+        this._pendingDragColumn = ev.currentTarget;
+        if (this._dragOverRaf) {
+            return;
+        }
+        this._dragOverRaf = requestAnimationFrame(() => {
+            this._dragOverRaf = null;
+            const pendingDay = this._pendingDragDay;
+            const column = this._pendingDragColumn;
+            if (!pendingDay || !column || !this.state.dragPreview) {
+                return;
+            }
+            const container = column.getBoundingClientRect();
+            const relativeY = Math.max(0, Math.min(this._pendingDragClientY - container.top, container.height));
+            const centerHour = this.hourFromPointerY(relativeY, container.height);
+            const duration = this.state.dragPreview.duration;
+            let startHour = centerHour - duration / 2;
+            startHour = Math.round(startHour * 2) / 2;
+            startHour = Math.max(
+                CALENDAR_START_HOUR,
+                Math.min(startHour, this.calendarEndHour() - duration)
+            );
+            this.state.dragPreview.date = pendingDay.date;
+            this.state.dragPreview.top = `${this.topPxFromHour(startHour)}px`;
+            this.state.dragPreview.height = `${duration * CALENDAR_PX_PER_HOUR}px`;
+        });
+    }
+
+    async onColumnDrop(ev, day) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.skipNextColumnClick = true;
+        const shiftId = Number(ev.dataTransfer.getData("text/plain"));
+        const shifts = this.state.payload.shifts || [];
+        const shiftIndex = shifts.findIndex((entry) => Number(entry.id) === shiftId);
+        const shift = shiftIndex >= 0 ? shifts[shiftIndex] : null;
+        if (!shift) {
+            this.state.isDragging = false;
+            this.state.dragPreview = null;
+            return;
+        }
+        const duration = Math.max(shift.end_hour - shift.start_hour, 0.5);
+        let topPx = Number(String(this.state.dragPreview?.top || "").replace("px", ""));
+        if (!Number.isFinite(topPx)) {
+            const container = ev.currentTarget.getBoundingClientRect();
+            const relativeY = Math.max(0, Math.min(ev.clientY - container.top, container.height));
+            const centerHour = this.hourFromPointerY(relativeY, container.height);
+            let startHour = Math.round((centerHour - duration / 2) * 2) / 2;
+            startHour = Math.max(CALENDAR_START_HOUR, Math.min(startHour, this.calendarEndHour() - duration));
+            topPx = this.topPxFromHour(startHour);
+        }
+        let startHour = CALENDAR_START_HOUR + topPx / CALENDAR_PX_PER_HOUR;
+        startHour = Math.max(CALENDAR_START_HOUR, Math.min(startHour, this.calendarEndHour() - duration));
+        const endHour = startHour + duration;
+        const nextValues = {
             date: day.date,
             start_hour: startHour,
             end_hour: endHour,
-            state: "proposed",
-        });
+        };
+        const values = this.buildShiftValues({ ...shift, ...nextValues });
+        this.state.isDragging = false;
+        this.state.dragPreview = null;
+        if (!(await this.checkShiftLegal(values, shift.id))) {
+            await this.loadApp(true);
+            return;
+        }
+        try {
+            await this.persistShift(values, shift.id);
+            await this.loadApp(true);
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+            await this.loadApp(true);
+        }
+    }
+
+    onEntryDragEnd() {
+        this.state.isDragging = false;
+        this.state.dragPreview = null;
+        this._pendingDragDay = null;
+    }
+
+    onResizeStart(ev, shift) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!shift?.id) {
+            return;
+        }
+        this.suppressEntryClick = false;
+        this.resizeMoved = false;
+        this.resizeSession = {
+            shiftId: Number(shift.id),
+            startY: ev.clientY,
+            startHour: Number(shift.start_hour),
+            initialEndHour: Number(shift.end_hour),
+            date: shift.date,
+        };
+        this.state.resizePreview = {
+            shiftId: Number(shift.id),
+            endHour: Number(shift.end_hour),
+        };
+        window.addEventListener("mousemove", this.onResizeMoveBound);
+        window.addEventListener("mouseup", this.onResizeEndBound);
+    }
+
+    onResizeMove(ev) {
+        if (!this.resizeSession) {
+            return;
+        }
+        const deltaY = ev.clientY - this.resizeSession.startY;
+        if (Math.abs(deltaY) > 3) {
+            this.resizeMoved = true;
+        }
+        const deltaHours = Math.round((deltaY / CALENDAR_PX_PER_HOUR) * 2) / 2;
+        let newEnd = this.resizeSession.initialEndHour + deltaHours;
+        newEnd = Math.max(this.resizeSession.startHour + 0.5, Math.min(newEnd, this.calendarEndHour()));
+        this.state.resizePreview = {
+            shiftId: this.resizeSession.shiftId,
+            endHour: newEnd,
+        };
+    }
+
+    async onResizeEnd() {
+        window.removeEventListener("mousemove", this.onResizeMoveBound);
+        window.removeEventListener("mouseup", this.onResizeEndBound);
+        if (!this.resizeSession) {
+            this.state.resizePreview = null;
+            return;
+        }
+        const shiftId = this.resizeSession.shiftId;
+        const shiftIndex = (this.state.payload.shifts || []).findIndex(
+            (entry) => Number(entry.id) === Number(shiftId)
+        );
+        const shift = shiftIndex >= 0 ? this.state.payload.shifts[shiftIndex] : null;
+        const nextEnd = this.state.resizePreview?.endHour;
+        const changed = shift && Number.isFinite(nextEnd) && Math.abs(Number(shift.end_hour) - Number(nextEnd)) >= 0.01;
+        const moved = this.resizeMoved;
+        this.resizeSession = null;
+        this.state.resizePreview = null;
+        if (moved) {
+            this.suppressEntryClick = true;
+            setTimeout(() => {
+                this.suppressEntryClick = false;
+            }, 200);
+        }
+        if (!changed) {
+            return;
+        }
+        const values = this.buildShiftValues({ ...shift, end_hour: Number(nextEnd) });
+        if (!(await this.checkShiftLegal(values, shiftId))) {
+            await this.loadApp(true);
+            return;
+        }
+        try {
+            await this.persistShift(values, shiftId);
+            await this.loadApp(true);
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+            await this.loadApp(true);
+        }
+    }
+
+    dragPreviewStyle() {
+        if (!this.state.dragPreview) {
+            return "";
+        }
+        return `top:${this.state.dragPreview.top};height:${this.state.dragPreview.height};`;
     }
 
     openModal(shift, draft) {
         const baseDraft = draft || {
             employee_id: shift?.employee_id ? String(shift.employee_id) : "",
             role: shift?.role || "",
-            date: shift?.date || this.currentWeek?.week_start || "",
+            date: shift?.date || this.state.calendarWeekStart || "",
             start_hour: shift?.start_hour ?? 10,
-            end_hour: shift?.end_hour ?? 11,
+            end_clock_hour: clockHourFromSlot(shift?.end_hour ?? 18),
+            end_ends_next_day: shiftEndsNextDay(shift?.end_hour ?? 18),
             state: shift?.state || "proposed",
         };
+        this._modalLegalHint = "";
         this.state.modal = {
             open: true,
             saving: false,
             entryId: shift?.id || null,
-            draft: baseDraft,
+            draft: this.normalizeShiftDraft(baseDraft),
         };
+        this.refreshModalLegalHint();
     }
 
     onCalendarEntryClick(ev, shift) {
+        if (!this.canEditCalendar || this.state.isDragging || this.state.resizePreview || this.suppressEntryClick) {
+            return;
+        }
+        if (ev.target.closest(".rfcc-calendar__resize")) {
+            return;
+        }
         ev.stopPropagation();
         this.openModal(shift);
     }
@@ -447,11 +1501,42 @@ export class RefugeControlCenter extends Component {
     }
 
     setModalField(field, value) {
-        this.state.modal.draft[field] = value;
+        if (field === "start_hour" || field === "end_clock_hour") {
+            this.state.modal.draft[field] = Number(value);
+        } else if (field === "end_ends_next_day") {
+            this.state.modal.draft[field] = Boolean(value);
+        } else {
+            this.state.modal.draft[field] = value;
+        }
+        const draft = this.state.modal.draft;
+        draft.end_hour = slotHourFromClock(draft.end_clock_hour, draft.end_ends_next_day);
+        this.refreshModalLegalHint();
     }
 
-    setPlanningPage(page) {
-        this.state.planningPage = page;
+    onModalEndsNextDayChange(ev) {
+        this.setModalField("end_ends_next_day", ev.target.checked);
+    }
+
+    modalEndHourHelp() {
+        const draft = this.state.modal.draft;
+        if (!draft?.end_ends_next_day) {
+            return "Heure de fin sur le meme jour (format 24 h, ex. 18:00).";
+        }
+        const clock = this.formatHour(draft.end_clock_hour);
+        const technical = this.formatHour(draft.end_hour);
+        return `Fermeture le lendemain matin a ${clock} (valeur technique ${technical} dans le planning, comme 25 h = 01:00).`;
+    }
+
+    onModalEmployeeChange(ev) {
+        this.setModalField("employee_id", ev.target.value);
+    }
+
+    onModalDateChange(ev) {
+        this.setModalField("date", ev.target.value);
+    }
+
+    onModalHourChange(field, ev) {
+        this.setModalField(field, ev.target.value);
     }
 
     async saveModal() {
@@ -462,24 +1547,18 @@ export class RefugeControlCenter extends Component {
         if (!draft.employee_id || !draft.date) {
             return;
         }
+        const values = this.buildShiftValues(draft);
+        if (!(await this.checkShiftLegal(values, this.state.modal.entryId))) {
+            return;
+        }
         this.state.modal.saving = true;
         try {
-            const values = {
-                week_id: this.state.activeWeekId,
-                employee_id: Number(draft.employee_id),
-                role: draft.role || "Equipe",
-                date: draft.date,
-                start_hour: Number(draft.start_hour),
-                end_hour: Number(draft.end_hour),
-                state: draft.state || "proposed",
-            };
-            if (this.state.modal.entryId) {
-                await this.orm.write("refuge.schedule.shift", [this.state.modal.entryId], values);
-            } else {
-                await this.orm.create("refuge.schedule.shift", [values]);
-            }
+            await this.persistShift(values, this.state.modal.entryId);
             this.state.modal.open = false;
             await this.loadApp(true);
+            this.addToast("Creneau enregistre.", "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
         } finally {
             this.state.modal.saving = false;
         }
@@ -491,9 +1570,12 @@ export class RefugeControlCenter extends Component {
         }
         this.state.modal.saving = true;
         try {
-            await this.orm.unlink("refuge.schedule.shift", [this.state.modal.entryId]);
+            await this.orm.call("refuge.app.service", "delete_shift", [this.state.modal.entryId]);
             this.state.modal.open = false;
             await this.loadApp(true);
+            this.addToast("Creneau supprime.", "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
         } finally {
             this.state.modal.saving = false;
         }
@@ -571,6 +1653,22 @@ export class RefugeControlCenter extends Component {
         }[category] || category;
     }
 
+    orderStateLabel(state) {
+        return {
+            pending: "En attente",
+            preparing: "En préparation",
+            ready: "Prête",
+            cancelled: "Annulée",
+        }[state] || state;
+    }
+
+    orderSourceLabel(source) {
+        return {
+            table: "Commande table",
+            pos: "Caisse",
+        }[source] || source;
+    }
+
     customerTier(points) {
         if (points >= 200) {
             return "Boisson offerte";
@@ -599,7 +1697,8 @@ export class RefugeControlCenter extends Component {
     formatHour(value) {
         const hour = Math.floor(value) % 24;
         const minutes = Math.round((value % 1) * 60);
-        return `${String(hour).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+        const label = `${String(hour).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+        return value >= 24 ? `${label} (lend.)` : label;
     }
 }
 

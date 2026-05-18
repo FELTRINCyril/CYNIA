@@ -4,8 +4,10 @@ from . import pos_order
 from . import pos_session
 from . import product_template
 from . import refuge_schedule
+from . import refuge_schedule_template
 from . import refuge_service_order
 from . import refuge_setup
 from . import refuge_table
+from . import refuge_company_opening
 from . import res_company
 from . import res_partner

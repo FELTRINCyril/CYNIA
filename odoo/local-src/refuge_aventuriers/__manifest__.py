@@ -1,6 +1,6 @@
 {
     "name": "Refuge des Aventuriers",
-    "version": "17.0.1.1.0",
+    "version": "17.0.1.2.11",
     "summary": "Migration metier complete du Refuge des Aventuriers",
     "author": "OpenAI",
     "license": "LGPL-3",
@@ -27,6 +27,7 @@
         "views/product_views.xml",
         "views/hr_employee_views.xml",
         "views/res_company_views.xml",
+        "views/refuge_schedule_template_views.xml",
         "views/refuge_table_views.xml",
         "views/refuge_service_order_views.xml",
         "views/refuge_schedule_views.xml",
@@ -69,6 +70,10 @@
             "refuge_aventuriers/static/src/backend/refuge_control_center.js",
             "refuge_aventuriers/static/src/backend/refuge_control_center.xml",
             "refuge_aventuriers/static/src/backend/refuge_control_center.scss",
+            "refuge_aventuriers/static/src/app/refuge_api.js",
+            "refuge_aventuriers/static/src/app/refuge_order.js",
+            "refuge_aventuriers/static/src/app/refuge_order.xml",
+            "refuge_aventuriers/static/src/frontend/refuge_table_app.scss",
         ],
         "refuge_aventuriers.assets_app": [
             ("include", "refuge_aventuriers._assets_refuge_app"),

@@ -15,19 +15,17 @@
                             <field name="refuge_hire_date"/>
                         </group>
                         <group>
-                            <field name="refuge_preferred_hours"/>
+                            <field name="refuge_preferred_start" widget="float_time"/>
+                            <field name="refuge_preferred_end" widget="float_time"/>
+                            <field name="refuge_preferred_ends_next_day"/>
+                            <field name="refuge_preferred_hours" readonly="1"/>
                             <field name="refuge_email"/>
                         </group>
                     </group>
-                    <field name="refuge_availability_ids">
-                        <tree editable="bottom">
-                            <field name="weekday"/>
-                            <field name="availability"/>
-                            <field name="preferred_start"/>
-                            <field name="preferred_end"/>
-                            <field name="note"/>
-                        </tree>
-                    </field>
+                    <p class="text-muted">
+                        Les disponibilites par jour (O / ~ / X) se gerent dans l'application Refuge,
+                        onglet <strong>Equipe</strong>.
+                    </p>
                 </page>
             </xpath>
         </field>

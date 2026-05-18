@@ -5,6 +5,22 @@ import { useService } from "@web/core/utils/hooks";
 import { Component, onWillStart, onWillUnmount, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 
+function pad(value) {
+    return String(value).padStart(2, "0");
+}
+
+function formatLocalDate(dateObj) {
+    return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}`;
+}
+
+function parseLocalDate(dateText) {
+    if (!dateText) {
+        return new Date();
+    }
+    const [year, month, day] = dateText.split("-").map(Number);
+    return new Date(year, (month || 1) - 1, day || 1);
+}
+
 class RefugeBarmanDashboard extends Component {
     static template = "refuge_aventuriers.RefugeBarmanDashboard";
 
@@ -89,6 +105,7 @@ class RefugeScheduleDashboard extends Component {
             availabilities: [],
             openingSlots: [],
             panelPage: "availability",
+            isDragging: false,
             modal: {
                 open: false,
                 saving: false,
@@ -164,13 +181,13 @@ class RefugeScheduleDashboard extends Component {
         if (!this.state.activeWeek?.week_start) {
             return [];
         }
-        const monday = new Date(`${this.state.activeWeek.week_start}T00:00:00`);
+        const monday = parseLocalDate(this.state.activeWeek.week_start);
         return [0, 1, 2, 3, 4, 5, 6].map((offset) => {
             const current = new Date(monday);
             current.setDate(monday.getDate() + offset);
             return {
                 weekday: (offset + 1) % 7,
-                date: current.toISOString().slice(0, 10),
+                date: formatLocalDate(current),
                 label: new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }).format(
                     current
                 ),
@@ -226,11 +243,11 @@ class RefugeScheduleDashboard extends Component {
 
     shiftColorClass(shift) {
         const colors = [
-            "rfg-time-calendar__event--blue",
-            "rfg-time-calendar__event--green",
-            "rfg-time-calendar__event--orange",
-            "rfg-time-calendar__event--purple",
-            "rfg-time-calendar__event--teal",
+            "rfg-calendar__event--blue",
+            "rfg-calendar__event--green",
+            "rfg-calendar__event--orange",
+            "rfg-calendar__event--purple",
+            "rfg-calendar__event--teal",
         ];
         const idx = ((shift.employee_id && shift.employee_id[0]) || shift.id || 0) % colors.length;
         return colors[idx];
@@ -257,7 +274,7 @@ class RefugeScheduleDashboard extends Component {
     }
 
     onCalendarSlotClick(ev, day) {
-        if (!this.state.employees.length) {
+        if (!this.state.employees.length || this.state.isDragging) {
             return;
         }
         const container = ev.currentTarget.getBoundingClientRect();
@@ -280,6 +297,44 @@ class RefugeScheduleDashboard extends Component {
         });
     }
 
+    onEntryDragStart(ev, shift) {
+        this.state.isDragging = true;
+        ev.dataTransfer.setData("text/plain", String(shift.id));
+        ev.dataTransfer.effectAllowed = "move";
+    }
+
+    onColumnDragOver(ev) {
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "move";
+    }
+
+    async onColumnDrop(ev, day) {
+        ev.preventDefault();
+        const shiftId = Number(ev.dataTransfer.getData("text/plain"));
+        const shift = this.state.shifts.find((entry) => entry.id === shiftId);
+        if (!shift) {
+            this.state.isDragging = false;
+            return;
+        }
+        const duration = Math.max(shift.end_hour - shift.start_hour, 0.5);
+        const container = ev.currentTarget.getBoundingClientRect();
+        const relativeY = Math.max(0, Math.min(ev.clientY - container.top, container.height));
+        const totalMinutes = ((relativeY / container.height) * (25 - 10) * 60);
+        const rounded = Math.round(totalMinutes / 30) * 30;
+        let startHour = 10 + (rounded / 60);
+        startHour = Math.max(10, Math.min(startHour, 25 - duration));
+        const endHour = startHour + duration;
+        await this.orm.write("refuge.schedule.shift", [shift.id], {
+            date: day.date,
+            start_hour: startHour,
+            end_hour: endHour,
+        });
+        await this.loadWeekContext();
+        setTimeout(() => {
+            this.state.isDragging = false;
+        }, 0);
+    }
+
     formatHour(value) {
         const hour = Math.floor(value) % 24;
         const minutes = Math.round((value % 1) * 60);
@@ -289,8 +344,9 @@ class RefugeScheduleDashboard extends Component {
     getMondayString() {
         const today = new Date();
         const diff = today.getDate() - ((today.getDay() + 6) % 7);
-        const monday = new Date(today.setDate(diff));
-        return monday.toISOString().slice(0, 10);
+        const monday = new Date(today);
+        monday.setDate(diff);
+        return formatLocalDate(monday);
     }
 
     weekdayLabel(day) {
@@ -328,6 +384,37 @@ class RefugeScheduleDashboard extends Component {
     async selectWeek(event) {
         this.state.activeWeekId = Number(event.target.value);
         await this.loadWeekContext();
+    }
+
+    async jumpWeek(delta) {
+        const anchor = this.state.activeWeek?.week_start || this.getMondayString();
+        const monday = parseLocalDate(anchor);
+        monday.setDate(monday.getDate() + (delta * 7));
+        const target = formatLocalDate(monday);
+        let targetWeek = this.state.weeks.find((week) => week.week_start === target);
+        if (!targetWeek) {
+            const createdId = await this.orm.create("refuge.schedule.week", [{ week_start: target }]);
+            await this.loadData();
+            targetWeek = this.state.weeks.find((week) => week.id === createdId);
+        }
+        if (targetWeek) {
+            this.state.activeWeekId = targetWeek.id;
+            await this.loadWeekContext();
+        }
+    }
+
+    async goToCurrentWeek() {
+        const target = this.getMondayString();
+        let targetWeek = this.state.weeks.find((week) => week.week_start === target);
+        if (!targetWeek) {
+            const createdId = await this.orm.create("refuge.schedule.week", [{ week_start: target }]);
+            await this.loadData();
+            targetWeek = this.state.weeks.find((week) => week.id === createdId);
+        }
+        if (targetWeek) {
+            this.state.activeWeekId = targetWeek.id;
+            await this.loadWeekContext();
+        }
     }
 
     async createWeek() {

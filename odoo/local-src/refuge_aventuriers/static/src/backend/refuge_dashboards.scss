@@ -1,152 +1,550 @@
-.o_refuge_board {
-    background:
-        radial-gradient(circle at top left, rgba(210, 110, 55, 0.14), transparent 30%),
-        linear-gradient(180deg, #fbf5ef 0%, #f4ede4 100%);
+// Dashboards backend Odoo — design aligné sur l'app principale
+.rfg-dash {
+    --rfg-bg: #f4f5f7;
+    --rfg-surface: #ffffff;
+    --rfg-surface-2: #f9fafb;
+    --rfg-border: #e5e7eb;
+    --rfg-ink: #111827;
+    --rfg-muted: #6b7280;
+    --rfg-subtle: #9ca3af;
+    --rfg-primary: #1f2937;
+    --rfg-accent: #2563eb;
+    --rfg-success: #059669;
+    --rfg-warning: #d97706;
+    --rfg-danger: #dc2626;
+    --rfg-radius: 10px;
+    --rfg-radius-sm: 6px;
+    --rfg-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+
+    background: var(--rfg-bg);
+    color: var(--rfg-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     min-height: 100%;
+    padding: 1.25rem 1.5rem 2rem;
+
+    &--planning {
+        height: calc(100vh - 110px);
+        overflow: auto;
+    }
 }
 
-.o_refuge_order_grid {
-    display: grid;
+.rfg-dash__header {
+    align-items: flex-start;
+    display: flex;
+    flex-wrap: wrap;
     gap: 1rem;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    justify-content: space-between;
+    margin-bottom: 1.25rem;
+
+    h1 {
+        font-size: 1.25rem;
+        font-weight: 600;
+        margin: 0.2rem 0 0.25rem;
+    }
+
+    p {
+        color: var(--rfg-muted);
+        font-size: 0.8125rem;
+        margin: 0;
+    }
 }
 
-.o_refuge_order_card {
-    border: 1px solid rgba(103, 58, 26, 0.12);
+.rfg-dash__eyebrow {
+    color: var(--rfg-subtle);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
 }
 
-.o_refuge_board pre {
-    white-space: pre-wrap;
+.rfg-dash__toolbar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.rfg-dash__grid {
+    display: grid;
+    gap: 0.875rem;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+
+.rfg-dash__card {
+    background: var(--rfg-surface);
+    border: 1px solid var(--rfg-border);
+    border-radius: var(--rfg-radius);
+    box-shadow: var(--rfg-shadow);
+    padding: 1rem 1.1rem;
+}
+
+.rfg-dash__card-head,
+.rfg-dash__card-foot {
+    align-items: flex-start;
+    display: flex;
+    gap: 0.5rem;
+    justify-content: space-between;
+}
+
+.rfg-dash__card-foot {
+    align-items: center;
+    border-top: 1px solid var(--rfg-border);
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+}
+
+.rfg-dash__tag {
+    background: var(--rfg-surface-2);
+    border-radius: 999px;
+    color: var(--rfg-muted);
+    display: inline-block;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    margin-left: 0.35rem;
+    padding: 0.1rem 0.45rem;
+}
+
+.rfg-dash__meta {
+    color: var(--rfg-muted);
+    font-size: 0.75rem;
+    margin: 0.35rem 0 0.5rem;
+}
+
+.rfg-dash__lines {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    li {
+        align-items: center;
+        border-bottom: 1px solid var(--rfg-border);
+        display: flex;
+        font-size: 0.8125rem;
+        justify-content: space-between;
+        padding: 0.35rem 0;
+
+        &:last-child {
+            border-bottom: none;
+        }
+    }
+}
+
+.rfg-dash__actions {
+    display: flex;
+    gap: 0.35rem;
+}
+
+// Buttons
+.rfg-dash__btn {
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: var(--rfg-radius-sm);
+    cursor: pointer;
+    display: inline-flex;
     font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    gap: 0.35rem;
+    padding: 0.45rem 0.75rem;
+    transition: background 0.15s;
+
+    &--sm {
+        font-size: 0.75rem;
+        padding: 0.3rem 0.55rem;
+    }
+
+    &--primary {
+        background: var(--rfg-primary);
+        border-color: var(--rfg-primary);
+        color: #fff;
+
+        &:hover {
+            background: #111827;
+        }
+    }
+
+    &--success {
+        background: var(--rfg-success);
+        border-color: var(--rfg-success);
+        color: #fff;
+    }
+
+    &--danger {
+        background: #fef2f2;
+        border-color: #fecaca;
+        color: var(--rfg-danger);
+    }
+
+    &--ghost {
+        background: var(--rfg-surface);
+        border-color: var(--rfg-border);
+        color: var(--rfg-ink);
+
+        &:hover {
+            background: var(--rfg-surface-2);
+        }
+    }
 }
 
-.rfg-time-calendar {
-    border: 1px solid rgba(103, 58, 26, 0.18);
-    border-radius: 12px;
-    max-height: 74vh;
+// Status
+.rfg-dash__status {
+    border-radius: 999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    padding: 0.15rem 0.5rem;
+    text-transform: capitalize;
+
+    &[data-state="pending"] {
+        background: #fffbeb;
+        color: var(--rfg-warning);
+    }
+
+    &[data-state="preparing"] {
+        background: #fef3c7;
+        color: #b45309;
+    }
+
+    &[data-state="ready"] {
+        background: #ecfdf5;
+        color: var(--rfg-success);
+    }
+}
+
+// Alerts
+.rfg-dash__alert {
+    border-radius: var(--rfg-radius-sm);
+    font-size: 0.8125rem;
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+
+    pre {
+        font-family: inherit;
+        margin: 0;
+        white-space: pre-wrap;
+    }
+
+    &--info {
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1e40af;
+    }
+
+    &--success {
+        background: #ecfdf5;
+        border: 1px solid #a7f3d0;
+        color: var(--rfg-success);
+    }
+
+    &--warning {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        color: #92400e;
+    }
+
+    &--danger {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: var(--rfg-danger);
+    }
+}
+
+// Segment
+.rfg-dash__segment {
+    background: var(--rfg-surface-2);
+    border: 1px solid var(--rfg-border);
+    border-radius: var(--rfg-radius-sm);
+    display: inline-flex;
+    gap: 2px;
+    margin-bottom: 1rem;
+    padding: 3px;
+}
+
+.rfg-dash__segment-btn {
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    color: var(--rfg-muted);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    padding: 0.35rem 0.85rem;
+
+    &.is-active {
+        background: var(--rfg-surface);
+        box-shadow: var(--rfg-shadow);
+        color: var(--rfg-ink);
+    }
+}
+
+// Panel
+.rfg-dash__panel {
+    background: var(--rfg-surface);
+    border: 1px solid var(--rfg-border);
+    border-radius: var(--rfg-radius);
+    box-shadow: var(--rfg-shadow);
+    margin-bottom: 1rem;
+    padding: 1rem 1.1rem;
+
+    h2 {
+        font-size: 0.9375rem;
+        font-weight: 600;
+        margin: 0 0 0.75rem;
+    }
+}
+
+.rfg-dash__panel-head {
+    align-items: center;
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 0.75rem;
+
+    h2 {
+        margin: 0;
+    }
+}
+
+// Forms
+.rfg-dash__label {
+    color: var(--rfg-muted);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 500;
+    margin-bottom: 0.3rem;
+}
+
+.rfg-dash__input,
+.rfg-dash__select {
+    background: var(--rfg-surface);
+    border: 1px solid var(--rfg-border);
+    border-radius: var(--rfg-radius-sm);
+    font-family: inherit;
+    font-size: 0.8125rem;
+    padding: 0.4rem 0.6rem;
+    width: 100%;
+
+    &--block {
+        width: 100%;
+    }
+
+    &--sm {
+        font-size: 0.75rem;
+        padding: 0.25rem 0.4rem;
+    }
+}
+
+.rfg-dash__select:not(.rfg-dash__select--block):not(.rfg-dash__select--sm) {
+    width: auto;
+    min-width: 180px;
+}
+
+.rfg-dash__form-row {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: 1fr 1fr;
+}
+
+// Table
+.rfg-dash__table-wrap {
+    overflow-x: auto;
+}
+
+.rfg-dash__table {
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+    min-width: 680px;
+    width: 100%;
+
+    th {
+        border-bottom: 1px solid var(--rfg-border);
+        color: var(--rfg-subtle);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        padding: 0.5rem 0.6rem;
+        text-align: left;
+        text-transform: uppercase;
+    }
+
+    td {
+        border-bottom: 1px solid var(--rfg-border);
+        padding: 0.45rem 0.6rem;
+        vertical-align: middle;
+
+        strong {
+            display: block;
+            font-weight: 600;
+        }
+
+        .rfg-dash__meta {
+            display: block;
+            margin: 0;
+        }
+    }
+}
+
+// Calendar
+.rfg-calendar {
+    border: 1px solid var(--rfg-border);
+    border-radius: var(--rfg-radius-sm);
+    max-height: 72vh;
     overflow: auto;
 }
 
-.rfg-time-calendar__head {
+.rfg-calendar__head {
     display: grid;
-    grid-template-columns: 70px repeat(7, minmax(160px, 1fr));
-}
-
-.rfg-time-calendar__corner {
-    background: #f6f0e9;
-    border-right: 1px solid rgba(103, 58, 26, 0.12);
-    min-height: 52px;
-}
-
-.rfg-time-calendar__day {
-    align-items: center;
-    background: #f6f0e9;
-    border-right: 1px solid rgba(103, 58, 26, 0.12);
-    display: flex;
-    justify-content: space-between;
-    min-height: 52px;
-    padding: 0.45rem 0.55rem;
-}
-
-.rfg-time-calendar__body {
-    display: grid;
-    grid-template-columns: 70px 1fr;
-    min-width: 980px;
-}
-
-.rfg-time-calendar__hours {
-    border-right: 1px solid rgba(103, 58, 26, 0.12);
-}
-
-.rfg-time-calendar__hour {
-    align-items: flex-start;
-    border-bottom: 1px solid rgba(103, 58, 26, 0.08);
-    color: #6d5b4e;
-    display: flex;
-    font-size: 0.76rem;
-    height: 44px;
-    justify-content: center;
-    padding-top: 0.2rem;
-}
-
-.rfg-time-calendar__days {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(160px, 1fr));
-}
-
-.rfg-time-calendar__column {
-    border-right: 1px solid rgba(103, 58, 26, 0.1);
-    position: relative;
-}
-
-.rfg-time-calendar__gridline {
-    border-bottom: 1px solid rgba(103, 58, 26, 0.08);
-    cursor: pointer;
-    height: 44px;
-}
-
-.rfg-time-calendar__opening {
-    left: 4px;
-    position: absolute;
-    right: 4px;
-}
-
-.rfg-time-calendar__opening[data-status="hole"] {
-    background: rgba(207, 70, 42, 0.12);
-}
-
-.rfg-time-calendar__opening[data-status="ok"] {
-    background: rgba(35, 146, 96, 0.1);
-}
-
-.rfg-time-calendar__event {
-    background: #0b9bd7;
-    border-radius: 8px;
-    box-shadow: 0 8px 18px rgba(11, 155, 215, 0.24);
-    color: #fff;
-    cursor: pointer;
-    display: grid;
-    font-size: 0.75rem;
-    gap: 0.15rem;
-    padding: 0.35rem 0.45rem;
-    position: absolute;
+    grid-template-columns: 56px repeat(7, minmax(120px, 1fr));
+    position: sticky;
+    top: 0;
     z-index: 2;
 }
 
-.rfg-time-calendar__event--blue { background: #0b9bd7; box-shadow: 0 8px 18px rgba(11, 155, 215, 0.24); }
-.rfg-time-calendar__event--green { background: #2f9d57; box-shadow: 0 8px 18px rgba(47, 157, 87, 0.24); }
-.rfg-time-calendar__event--orange { background: #dd8a2d; box-shadow: 0 8px 18px rgba(221, 138, 45, 0.24); }
-.rfg-time-calendar__event--purple { background: #7a5ed0; box-shadow: 0 8px 18px rgba(122, 94, 208, 0.24); }
-.rfg-time-calendar__event--teal { background: #1f9a99; box-shadow: 0 8px 18px rgba(31, 154, 153, 0.24); }
+.rfg-calendar__corner,
+.rfg-calendar__day {
+    background: var(--rfg-surface-2);
+    border-bottom: 1px solid var(--rfg-border);
+    border-right: 1px solid var(--rfg-border);
+}
 
-.rfg-cal-modal-overlay {
-    background: rgba(10, 14, 16, 0.45);
+.rfg-calendar__day {
+    align-items: center;
+    display: flex;
+    font-size: 0.75rem;
+    gap: 0.35rem;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 0.35rem 0.5rem;
+}
+
+.rfg-calendar__body {
+    display: grid;
+    grid-template-columns: 56px 1fr;
+    min-width: 900px;
+}
+
+.rfg-calendar__hours {
+    border-right: 1px solid var(--rfg-border);
+}
+
+.rfg-calendar__hour {
+    border-bottom: 1px solid var(--rfg-border);
+    color: var(--rfg-subtle);
+    font-size: 0.6875rem;
+    height: 40px;
+    text-align: center;
+}
+
+.rfg-calendar__days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(120px, 1fr));
+}
+
+.rfg-calendar__col {
+    border-right: 1px solid var(--rfg-border);
+    position: relative;
+}
+
+.rfg-calendar__line {
+    border-bottom: 1px solid #f3f4f6;
+    cursor: pointer;
+    height: 40px;
+}
+
+.rfg-calendar__slot {
+    left: 3px;
+    position: absolute;
+    right: 3px;
+
+    &[data-status="ok"] {
+        background: rgba(5, 150, 105, 0.07);
+    }
+
+    &[data-status="hole"] {
+        background: rgba(220, 38, 38, 0.07);
+    }
+}
+
+.rfg-calendar__event {
+    border-radius: 4px;
+    box-shadow: var(--rfg-shadow);
+    color: #fff;
+    cursor: pointer;
+    display: grid;
+    font-size: 0.6875rem;
+    gap: 0.1rem;
+    padding: 0.25rem 0.4rem;
+    position: absolute;
+    z-index: 2;
+
+    &--blue { background: #2563eb; }
+    &--green { background: #059669; }
+    &--orange { background: #d97706; }
+    &--purple { background: #7c3aed; }
+    &--teal { background: #0d9488; }
+}
+
+// Modal
+.rfg-modal-backdrop {
+    background: rgba(17, 24, 39, 0.4);
     inset: 0;
     position: fixed;
     z-index: 1200;
 }
 
-.rfg-cal-modal {
-    background: #fff;
-    border-radius: 12px;
-    box-shadow: 0 22px 45px rgba(0, 0, 0, 0.25);
+.rfg-modal {
+    background: var(--rfg-surface);
+    border-radius: var(--rfg-radius);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
     left: 50%;
     max-width: 420px;
     position: fixed;
     top: 50%;
     transform: translate(-50%, -50%);
-    width: calc(100% - 32px);
+    width: calc(100% - 2rem);
     z-index: 1201;
 }
 
-.rfg-cal-modal__header,
-.rfg-cal-modal__footer {
+.rfg-modal__head,
+.rfg-modal__foot {
     align-items: center;
     display: flex;
+    gap: 0.5rem;
     justify-content: space-between;
-    padding: 0.8rem 1rem;
+    padding: 1rem 1.1rem;
+
+    h3 {
+        font-size: 0.9375rem;
+        font-weight: 600;
+        margin: 0;
+    }
 }
 
-.rfg-cal-modal__body {
-    padding: 0.2rem 1rem 0.8rem;
+.rfg-modal__head {
+    border-bottom: 1px solid var(--rfg-border);
+}
+
+.rfg-modal__foot {
+    border-top: 1px solid var(--rfg-border);
+    justify-content: flex-end;
+}
+
+.rfg-modal__body {
+    padding: 1rem 1.1rem;
+}
+
+// Legacy class kept for Odoo action container compatibility
+.o_refuge_board {
+    @extend .rfg-dash;
+}
+
+.o_refuge_board--planning {
+    @extend .rfg-dash--planning;
+}
+
+.o_refuge_order_grid {
+    @extend .rfg-dash__grid;
+}
+
+.o_refuge_order_card {
+    @extend .rfg-dash__card;
 }

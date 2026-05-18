@@ -7,4 +7,7 @@ def post_init_hook(*args):
     else:
         cr, registry = args
         env = api.Environment(cr, SUPERUSER_ID, {})
-    env["refuge.setup.service"].run_full_setup()
+    setup = env["refuge.setup.service"]
+    setup.sync_opening_slot_weekdays_if_needed()
+    env["res.company"].sudo()._ensure_opening_day_grid()
+    setup.run_full_setup()

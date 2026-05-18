@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="refuge_aventuriers.RefugeLoyaltyButton">
-        <div class="control-button btn rounded-0 fw-bolder" t-attf-class="{{ this.partner ? 'btn-light' : 'btn-secondary disabled' }}" t-on-click="click">
+        <div class="control-button btn rounded-0 fw-bolder refuge-loyalty-btn" t-attf-class="{{ this.partner ? 'btn-light' : 'btn-secondary disabled' }}" t-on-click="click">
             <i class="fa fa-star me-1"/>
             <t t-if="this.partner">
                 <span><t t-esc="this.partner.refuge_loyalty_points || 0"/> pts</span>

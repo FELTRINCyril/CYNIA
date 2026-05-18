@@ -55,14 +55,22 @@
         <field name="view_mode">calendar,tree,form</field>
     </record>
 
-    <record id="action_refuge_barman_dashboard" model="ir.actions.client">
+    <record id="action_refuge_barman_app_url" model="ir.actions.act_url">
         <field name="name">Espace Barman</field>
-        <field name="tag">refuge_barman_dashboard</field>
+        <field name="url">/refuge/app?tab=orders</field>
+        <field name="target">new</field>
     </record>
 
-    <record id="action_refuge_planning_dashboard" model="ir.actions.client">
-        <field name="name">Planning intelligent</field>
-        <field name="tag">refuge_schedule_dashboard</field>
+    <record id="action_refuge_planning_app_url" model="ir.actions.act_url">
+        <field name="name">Planning</field>
+        <field name="url">/refuge/app?tab=calendar</field>
+        <field name="target">new</field>
+    </record>
+
+    <record id="action_refuge_staff_app" model="ir.actions.act_url">
+        <field name="name">App Refuge (employe)</field>
+        <field name="url">/refuge/app</field>
+        <field name="target">new</field>
     </record>
 
     <menuitem id="menu_refuge_root" name="Refuge des Aventuriers" sequence="5"/>
@@ -71,8 +79,9 @@
     <menuitem id="menu_refuge_app" name="App OWL Refuge" parent="menu_refuge_root" action="action_refuge_control_center_window" sequence="90"/>
 
     <menuitem id="menu_refuge_orders" name="Commandes" parent="menu_refuge_live" action="action_refuge_service_orders" sequence="5"/>
-    <menuitem id="menu_refuge_barman" name="Espace Barman" parent="menu_refuge_live" action="action_refuge_barman_dashboard" sequence="20"/>
-    <menuitem id="menu_refuge_planning" name="Planning" parent="menu_refuge_live" action="action_refuge_planning_dashboard" sequence="30"/>
+    <menuitem id="menu_refuge_barman" name="Espace Barman" parent="menu_refuge_live" action="action_refuge_barman_app_url" sequence="20" groups="refuge_aventuriers.group_refuge_barman,refuge_aventuriers.group_refuge_manager,base.group_system"/>
+    <menuitem id="menu_refuge_planning" name="Planning" parent="menu_refuge_live" action="action_refuge_planning_app_url" sequence="30" groups="refuge_aventuriers.group_refuge_barman,refuge_aventuriers.group_refuge_manager,base.group_system"/>
+    <menuitem id="menu_refuge_staff_app" name="App Refuge employe" parent="menu_refuge_live" action="action_refuge_staff_app" sequence="15" groups="refuge_aventuriers.group_refuge_barman,refuge_aventuriers.group_refuge_manager,base.group_system"/>
     <menuitem id="menu_refuge_tables" name="Tables" parent="menu_refuge_live" action="action_refuge_tables" sequence="40"/>
 
     <menuitem id="menu_refuge_products" name="Produits" parent="menu_refuge_data" action="action_refuge_products" sequence="10"/>
