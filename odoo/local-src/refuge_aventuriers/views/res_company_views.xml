@@ -10,6 +10,15 @@
                     <group>
                         <field name="refuge_opening_hours" readonly="1"/>
                     </group>
+                    <group string="Fidelite clients">
+                        <p class="text-muted" colspan="2">
+                            Programme Odoo « Coupons &amp; Fidelite ». Le plafond s'applique a la recompense
+                            « boisson offerte » (200 pts) : seuls les produits POS a ce prix ou moins sont proposables.
+                            Modifiez aussi les recompenses dans
+                            <em>Ventes &gt; Produits &gt; Programmes de fidelite</em>.
+                        </p>
+                        <field name="refuge_loyalty_free_drink_max_price"/>
+                    </group>
                     <group string="Emploi du temps type (semaine modele)">
                         <p class="text-muted" colspan="2">
                             Genere automatiquement depuis les disponibilites et preferences des employes

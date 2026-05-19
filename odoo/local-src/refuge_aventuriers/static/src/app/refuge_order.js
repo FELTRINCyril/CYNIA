@@ -1,7 +1,9 @@
 /** @odoo-module **/
 
 import { Component, onWillStart, useState } from "@odoo/owl";
-import { refugeCreateOrder, refugeMenuData } from "./refuge_api";
+import { refugeCreateOrder, refugeLoyaltyOptions, refugeMenuData } from "./refuge_api";
+
+const FREE_DRINK_POINTS = 200;
 
 export class RefugeMenuList extends Component {
     static template = "refuge_aventuriers.RefugeMenuList";
@@ -12,14 +14,31 @@ export class RefugeCartPanel extends Component {
     static template = "refuge_aventuriers.RefugeCartPanel";
     static props = [
         "cartItems",
+        "subtotal",
+        "discountAmount",
+        "freeDrinkAmount",
         "total",
         "customerName",
         "customerNameReadonly",
         "note",
         "setCustomerName",
         "setNote",
+        "hasLoyalty",
+        "displayLoyaltyPoints",
+        "pointsSpent",
+        "maxFreeDrinkPrice",
+        "loyaltyLoading",
+        "discountOptions",
+        "selectedDiscount",
+        "toggleDiscount",
+        "toggleFreeUnit",
+        "addFreeUnit",
+        "canAddMoreFree",
+        "loyaltyHint",
         "submitting",
         "submitOrder",
+        "isProductFree",
+        "freeUnitsForProduct",
     ];
 }
 
@@ -31,7 +50,7 @@ export class RefugeOrderPanel extends Component {
         tableName: { type: String, optional: true },
         customerName: { type: String, optional: true },
         customerNameReadonly: { type: Boolean, optional: true },
-        onSuccess: { type: Function, optional: true },
+        loyaltyPoints: { type: Number, optional: true },
     };
 
     setup() {
@@ -44,6 +63,15 @@ export class RefugeOrderPanel extends Component {
             submitting: false,
             successOrderName: null,
             errorMessage: null,
+            loyaltyLoading: false,
+            loyaltyPoints: this.props.loyaltyPoints || 0,
+            loyaltyLoaded: false,
+            maxFreeDrinkPrice: 8,
+            maxFreeDrinks: 0,
+            discountOptions: [],
+            cartEligibleDrinks: [],
+            selectedDiscount: "",
+            freeUnitsByProduct: {},
         });
         onWillStart(() => this.loadMenu());
     }
@@ -77,12 +105,148 @@ export class RefugeOrderPanel extends Component {
         return items;
     }
 
-    get total() {
+    get lineSpecs() {
+        return this.cartItems.map((item) => ({ product_id: item.id, qty: item.qty }));
+    }
+
+    get subtotal() {
         return this.cartItems.reduce((sum, item) => sum + item.qty * item.price, 0);
+    }
+
+    get freeUnitsList() {
+        const list = [];
+        for (const [productId, units] of Object.entries(this.state.freeUnitsByProduct)) {
+            const count = Number(units) || 0;
+            for (let i = 0; i < count; i++) {
+                list.push({ product_id: Number(productId), units: 1 });
+            }
+        }
+        return list;
+    }
+
+    get pointsSpent() {
+        let spent = 0;
+        if (this.state.selectedDiscount === "discount_5") {
+            spent += 50;
+        }
+        if (this.state.selectedDiscount === "discount_10") {
+            spent += 100;
+        }
+        spent += this.freeUnitsList.length * FREE_DRINK_POINTS;
+        return spent;
+    }
+
+    get pointsRemaining() {
+        return Math.max((this.state.loyaltyPoints || 0) - this.pointsSpent, 0);
+    }
+
+    get freeDrinkAmount() {
+        let total = 0;
+        for (const item of this.cartItems) {
+            const freeQty = this.freeUnitsForProduct(item.id);
+            total += freeQty * item.price;
+        }
+        return total;
+    }
+
+    get discountAmount() {
+        if (!this.state.selectedDiscount) {
+            return 0;
+        }
+        const base = Math.max(this.subtotal - this.freeDrinkAmount, 0);
+        if (this.state.selectedDiscount === "discount_10") {
+            return base * 0.1;
+        }
+        if (this.state.selectedDiscount === "discount_5") {
+            return base * 0.05;
+        }
+        return 0;
+    }
+
+    get total() {
+        return Math.max(this.subtotal - this.freeDrinkAmount - this.discountAmount, 0);
+    }
+
+    get hasLoyalty() {
+        return Boolean(this.props.loyaltyPoints || this.state.loyaltyPoints);
+    }
+
+    get displayLoyaltyPoints() {
+        if (this.state.loyaltyLoaded) {
+            return this.state.loyaltyPoints || 0;
+        }
+        return this.props.loyaltyPoints || 0;
+    }
+
+    get totalFreeUnitsSelected() {
+        return Object.values(this.state.freeUnitsByProduct).reduce(
+            (sum, units) => sum + (Number(units) || 0),
+            0
+        );
+    }
+
+    get loyaltyHint() {
+        if (!this.hasLoyalty) {
+            return "";
+        }
+        const max = this.state.maxFreeDrinkPrice;
+        const canAffordDrink =
+            this.pointsRemaining >= FREE_DRINK_POINTS || this.totalFreeUnitsSelected > 0;
+        if (!this.state.cartEligibleDrinks.length && canAffordDrink) {
+            return `Ajoutez une boisson a ${max.toFixed(2)} € max. au panier pour l'offrir (-200 pts).`;
+        }
+        return "";
+    }
+
+    freeUnitsForProduct(productId) {
+        return Number(this.state.freeUnitsByProduct[productId] || 0);
+    }
+
+    isProductFree(productId) {
+        return this.freeUnitsForProduct(productId) > 0;
+    }
+
+    isEligibleInCart(productId) {
+        return this.state.cartEligibleDrinks.some((d) => d.id === productId);
+    }
+
+    canOfferProduct(productId, qty) {
+        if (!this.isEligibleInCart(productId)) {
+            return false;
+        }
+        const current = this.freeUnitsForProduct(productId);
+        if (current > 0) {
+            return true;
+        }
+        return (
+            this.pointsRemaining >= FREE_DRINK_POINTS &&
+            this.totalFreeUnitsSelected < this.state.maxFreeDrinks
+        );
+    }
+
+    canAddMoreFree(productId, qty) {
+        const current = this.freeUnitsForProduct(productId);
+        if (current >= qty) {
+            return false;
+        }
+        return (
+            this.pointsRemaining >= FREE_DRINK_POINTS &&
+            this.totalFreeUnitsSelected < this.state.maxFreeDrinks
+        );
+    }
+
+    isDiscountDisabled(code) {
+        if (this.state.selectedDiscount && this.state.selectedDiscount !== code) {
+            return true;
+        }
+        const cost = code === "discount_10" ? 100 : 50;
+        const freeCost = this.totalFreeUnitsSelected * FREE_DRINK_POINTS;
+        return freeCost + cost > this.displayLoyaltyPoints;
     }
 
     addProduct(product) {
         this.state.cart[product.id] = (this.state.cart[product.id] || 0) + 1;
+        this.refreshLoyaltyOptions();
     }
 
     removeProduct(product) {
@@ -91,7 +255,15 @@ export class RefugeOrderPanel extends Component {
             this.state.cart[product.id] = next;
         } else {
             delete this.state.cart[product.id];
+            if (this.state.freeUnitsByProduct[product.id]) {
+                delete this.state.freeUnitsByProduct[product.id];
+            }
         }
+        const maxFree = this.freeUnitsForProduct(product.id);
+        if (maxFree > next) {
+            this.state.freeUnitsByProduct[product.id] = next;
+        }
+        this.refreshLoyaltyOptions();
     }
 
     setCustomerName(value) {
@@ -104,8 +276,108 @@ export class RefugeOrderPanel extends Component {
         this.state.note = value;
     }
 
+    toggleDiscount(code) {
+        if (this.state.selectedDiscount === code) {
+            this.state.selectedDiscount = "";
+            return;
+        }
+        const cost = code === "discount_10" ? 100 : 50;
+        const otherCost = this.freeUnitsList.length * FREE_DRINK_POINTS;
+        if (cost + otherCost > this.displayLoyaltyPoints) {
+            return;
+        }
+        this.state.selectedDiscount = code;
+    }
+
+    toggleFreeUnit(productId, qty) {
+        const current = this.freeUnitsForProduct(productId);
+        if (current > 0) {
+            delete this.state.freeUnitsByProduct[productId];
+            return;
+        }
+        if (this.pointsRemaining < FREE_DRINK_POINTS) {
+            return;
+        }
+        if (this.totalFreeUnitsSelected >= this.state.maxFreeDrinks) {
+            return;
+        }
+        this.state.freeUnitsByProduct[productId] = 1;
+    }
+
+    addFreeUnit(productId, qty) {
+        const current = this.freeUnitsForProduct(productId);
+        if (!this.canAddMoreFree(productId, qty)) {
+            return;
+        }
+        this.state.freeUnitsByProduct[productId] = current + 1;
+    }
+
+    buildLoyaltySelections() {
+        const free_units = [];
+        for (const [productId, units] of Object.entries(this.state.freeUnitsByProduct)) {
+            const count = Number(units) || 0;
+            if (count > 0) {
+                free_units.push({ product_id: Number(productId), units: count });
+            }
+        }
+        return {
+            discount_code: this.state.selectedDiscount || false,
+            free_units,
+        };
+    }
+
+    async refreshLoyaltyOptions() {
+        if (!this.hasLoyalty || !this.cartItems.length) {
+            this.state.discountOptions = [];
+            this.state.cartEligibleDrinks = [];
+            this.state.selectedDiscount = "";
+            this.state.freeUnitsByProduct = {};
+            return;
+        }
+        this.state.loyaltyLoading = true;
+        try {
+            const payload = await refugeLoyaltyOptions(this.lineSpecs);
+            this.state.loyaltyPoints = payload.points ?? this.props.loyaltyPoints ?? 0;
+            this.state.loyaltyLoaded = true;
+            this.state.maxFreeDrinkPrice = payload.max_free_drink_price ?? 8;
+            this.state.maxFreeDrinks = payload.max_free_drinks ?? 0;
+            this.state.discountOptions = payload.discount_options || [];
+            this.state.cartEligibleDrinks = payload.cart_eligible_drinks || [];
+
+            if (
+                this.state.selectedDiscount &&
+                this.pointsSpent > this.displayLoyaltyPoints
+            ) {
+                this.state.selectedDiscount = "";
+            }
+            const cleaned = {};
+            for (const [pid, units] of Object.entries(this.state.freeUnitsByProduct)) {
+                const item = this.cartItems.find((i) => i.id === Number(pid));
+                const maxUnits = item ? Math.min(Number(units), item.qty) : 0;
+                if (maxUnits > 0) {
+                    cleaned[pid] = maxUnits;
+                }
+            }
+            this.state.freeUnitsByProduct = cleaned;
+        } catch (_error) {
+            this.state.discountOptions = [];
+            this.state.cartEligibleDrinks = [];
+        } finally {
+            this.state.loyaltyLoading = false;
+        }
+    }
+
     async submitOrder() {
         if (!this.cartItems.length || !this.props.token) {
+            return;
+        }
+        const selections = this.buildLoyaltySelections();
+        if (selections.free_units.length && !this.state.cartEligibleDrinks.length) {
+            this.state.errorMessage = this.loyaltyHint || "Ajoutez une boisson eligible au panier.";
+            return;
+        }
+        if (this.pointsSpent > this.displayLoyaltyPoints) {
+            this.state.errorMessage = "Points de fidelite insuffisants pour cette selection.";
             return;
         }
         this.state.submitting = true;
@@ -113,12 +385,19 @@ export class RefugeOrderPanel extends Component {
         try {
             const payload = await refugeCreateOrder(
                 this.props.token,
-                this.cartItems.map((item) => ({ product_id: item.id, qty: item.qty })),
+                this.lineSpecs,
                 this.state.note,
-                this.state.customerName
+                this.state.customerName,
+                selections
             );
             this.state.successOrderName = payload.order_name;
             this.state.cart = {};
+            this.state.selectedDiscount = "";
+            this.state.freeUnitsByProduct = {};
+            if (payload.loyalty_points !== undefined) {
+                this.state.loyaltyPoints = payload.loyalty_points;
+                this.state.loyaltyLoaded = true;
+            }
             this.props.onSuccess?.(payload.order_name);
         } catch (_error) {
             this.state.errorMessage = "La commande n'a pas pu etre envoyee.";

@@ -53,7 +53,7 @@ Donnees : `data/Refuge des Aventuriers - Donnees.xlsx`
 | Methodes de paiement | `_ensure_pos_payment_methods` + plan comptable `l10n_fr` | Corrige v1.2.16 |
 | Fidelite POS | `refuge_pos.js` | OK |
 | Decote stock cocktails | BOM phantom a la validation POS | OK |
-| Coexistence POS + commande table | `refuge.service.order` source table/pos | OK |
+| Coexistence POS + commande table | `pos.order` (`refuge_source` table/pos) | OK |
 
 ### 3.5 Commande table OWL
 
@@ -64,7 +64,7 @@ Donnees : `data/Refuge des Aventuriers - Donnees.xlsx`
 | Panier + commande | `refuge_order.js` | OK |
 | Paiement au comptoir | Pas de paiement en ligne (voulu) | OK |
 | Espace barman temps reel | App OWL onglet Commandes + refresh 5s | OK |
-| Etats attente / prep / pret | `refuge.service.order.state` | OK |
+| Etats attente / prep / pret | `pos.order.refuge_preparation_state` | OK |
 | Responsive | SCSS table app | OK |
 
 ### 3.6 Planning OWL

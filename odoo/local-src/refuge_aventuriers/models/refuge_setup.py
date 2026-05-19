@@ -42,6 +42,7 @@ class RefugeSetupService(models.AbstractModel):
         self._ensure_stock_levels(workbook["Produits"], products, refs["stock_location"])
         self._ensure_orderpoints(workbook["Produits"], products, refs["warehouse"])
         pos_config = self._ensure_pos_config(refs, reward_product)
+        self.env.company.sudo()._ensure_refuge_loyalty_program()
         self._ensure_admin_refuge_access()
         self.env.company.sudo().generate_schedule_template_from_preferences()
         self._ensure_demo_schedule()
@@ -417,6 +418,21 @@ class RefugeSetupService(models.AbstractModel):
             template = self.env["product.template"].sudo().create(values)
         return template.product_variant_id
 
+    def reset_refuge_clients_from_excel(self):
+        """Reinitialise les clients Refuge depuis l'Excel (supprime les demos, reapplique les 15 lignes)."""
+        Partner = self.env["res.partner"].sudo()
+        demos = Partner.search(
+            [
+                ("refuge_partner_type", "=", "client"),
+                "|",
+                ("comment", "ilike", "[DEMO]"),
+                ("name", "ilike", "[DEMO]"),
+            ]
+        )
+        demos.filtered(lambda partner: not partner.user_ids).unlink()
+        workbook = self._load_workbook_data()
+        self._ensure_clients(workbook["Clients"])
+
     def _ensure_clients(self, rows):
         header = rows[0]
         for row in rows[1:]:
@@ -441,7 +457,9 @@ class RefugeSetupService(models.AbstractModel):
             if partner:
                 partner.write(partner_values)
             else:
-                self.env["res.partner"].sudo().create(partner_values)
+                partner = self.env["res.partner"].sudo().create(partner_values)
+            if partner:
+                partner._refuge_ensure_loyalty_card()
 
     def _fallback_employee_sheet(self):
         header = [
@@ -629,8 +647,11 @@ class RefugeSetupService(models.AbstractModel):
             user = employee.user_id.sudo()
         group_ids = [self.env.ref("base.group_user").id]
         barman_group = self.env.ref("refuge_aventuriers.group_refuge_barman", raise_if_not_found=False)
+        pos_user_group = self.env.ref("point_of_sale.group_pos_user", raise_if_not_found=False)
         if barman_group:
             group_ids.append(barman_group.id)
+        elif pos_user_group:
+            group_ids.append(pos_user_group.id)
         user_values = {
             "name": employee.name,
             "login": login,
@@ -1025,7 +1046,7 @@ class RefugeSetupService(models.AbstractModel):
 
     def _ensure_demo_dataset(self, products, suppliers, pos_config):
         demo_partners = self._ensure_demo_clients_extra()
-        self._ensure_demo_service_orders(demo_partners)
+        self._ensure_demo_pos_orders(demo_partners)
         self._ensure_demo_purchase_orders(products, suppliers)
         self._ensure_demo_schedule_weeks()
         self._ensure_demo_pos_notes(pos_config)
@@ -1106,7 +1127,7 @@ class RefugeSetupService(models.AbstractModel):
             partners.append(partner)
         return partners
 
-    def _ensure_demo_service_orders(self, demo_partners):
+    def _ensure_demo_pos_orders(self, demo_partners):
         product_model = self.env["product.product"].sudo()
         tables = self.env["refuge.table"].sudo().search([], order="sequence")
         if not tables:
@@ -1167,39 +1188,66 @@ class RefugeSetupService(models.AbstractModel):
                 "lines": [("cocktail", 1)],
             },
         ]
-        order_model = self.env["refuge.service.order"].sudo()
+        pos_order_model = self.env["pos.order"].sudo()
+        session = pos_order_model._refuge_get_or_create_pos_session()
+        if not session:
+            return
         for values in demo_orders:
-            order = order_model.search([("note", "=", values["marker"])], limit=1)
+            order = pos_order_model.search([("note", "=", values["marker"])], limit=1)
+            line_specs = []
+            amount_total = 0.0
             line_commands = []
             for category, qty in values["lines"]:
                 product = products.get(category)
                 if not product:
                     continue
+                subtotal = product.lst_price * qty
+                amount_total += subtotal
+                line_specs.append({"product_id": product.id, "qty": qty})
                 line_commands.append(
                     Command.create(
                         {
                             "product_id": product.id,
+                            "name": product.display_name,
                             "qty": qty,
                             "price_unit": product.lst_price,
+                            "price_subtotal": subtotal,
+                            "price_subtotal_incl": subtotal,
                         }
                     )
                 )
             if not line_commands:
                 continue
+            sequence_number = session.sequence_number
+            pos_reference, _uid = pos_order_model._refuge_build_pos_reference(session, sequence_number)
             order_values = {
-                "source": "table",
-                "table_id": values["table"].id,
+                "name": pos_reference,
+                "pos_reference": pos_reference,
+                "sequence_number": sequence_number,
+                "session_id": session.id,
+                "company_id": session.company_id.id,
                 "partner_id": values["partner"].id,
-                "customer_name": values["customer_name"],
-                "order_datetime": fields.Datetime.now() + timedelta(hours=values["delay_hours"]),
-                "state": values["state"],
+                "refuge_source": "table",
+                "refuge_preparation_state": values["state"],
+                "refuge_table_id": values["table"].id,
+                "refuge_customer_name": values["customer_name"],
+                "date_order": fields.Datetime.now() + timedelta(hours=values["delay_hours"]),
+                "amount_total": amount_total,
+                "amount_tax": 0.0,
+                "amount_paid": 0.0,
+                "amount_return": 0.0,
+                "state": "cancel" if values["state"] == "cancelled" else "draft",
                 "note": values["marker"],
-                "line_ids": [Command.clear()] + line_commands,
+                "table_id": values["table"].restaurant_table_id.id
+                if values["table"].restaurant_table_id
+                else False,
+                "lines": [Command.clear()] + line_commands,
             }
             if order:
                 order.write(order_values)
             else:
-                order_model.create(dict(order_values, name="New"))
+                pos_order_model.create(order_values)
+                session.sudo().write({"sequence_number": sequence_number + 1})
 
     def _ensure_demo_purchase_orders(self, products, suppliers):
         purchase_order_model = self.env["purchase.order"].sudo()

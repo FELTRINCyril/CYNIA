@@ -1,15 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <record id="group_refuge_manager" model="res.groups">
-        <field name="name">Refuge Manager</field>
-        <field name="category_id" ref="base.module_category_sales"/>
-        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
-    </record>
-
     <record id="group_refuge_barman" model="res.groups">
         <field name="name">Refuge Barman</field>
         <field name="category_id" ref="base.module_category_sales"/>
-        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+        <field name="implied_ids" eval="[
+            (4, ref('base.group_user')),
+            (4, ref('point_of_sale.group_pos_user')),
+        ]"/>
+    </record>
+
+    <record id="group_refuge_manager" model="res.groups">
+        <field name="name">Refuge Manager</field>
+        <field name="category_id" ref="base.module_category_sales"/>
+        <field name="implied_ids" eval="[
+            (4, ref('base.group_user')),
+            (4, ref('point_of_sale.group_pos_user')),
+            (4, ref('refuge_aventuriers.group_refuge_barman')),
+        ]"/>
     </record>
 
     <record id="group_refuge_client" model="res.groups">

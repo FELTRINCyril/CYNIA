@@ -45,7 +45,9 @@ export class RefugeLoginPage extends Component {
                 login: email.trim(),
                 password,
             });
-            window.location.href = "/refuge/app";
+            const params = new URLSearchParams(window.location.search);
+            const redirect = params.get("redirect");
+            window.location.href = redirect || "/refuge/app";
         } catch (_error) {
             this.state.error = "Identifiants incorrects.";
         } finally {
@@ -68,7 +70,9 @@ export class RefugeLoginPage extends Component {
                 login: email.trim(),
                 password,
             });
-            window.location.href = "/refuge/app";
+            const params = new URLSearchParams(window.location.search);
+            const redirect = params.get("redirect");
+            window.location.href = redirect || "/refuge/app";
         } catch (error) {
             this.state.error = error?.data?.message || "Inscription impossible.";
         } finally {

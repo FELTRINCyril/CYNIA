@@ -26,7 +26,7 @@ class RefugeAppService(models.AbstractModel):
                 "name": partner.name,
                 "email": partner.email or "",
                 "phone": partner.phone or "",
-                "points": partner.refuge_loyalty_points,
+                "points": partner.refuge_get_loyalty_points(),
                 "status": partner.refuge_loyalty_status or "",
                 "total_spent": partner.refuge_total_spent,
                 "orders": self._get_partner_order_history(partner),
@@ -114,9 +114,9 @@ class RefugeAppService(models.AbstractModel):
 
     @api.model
     def _get_partner_order_history(self, partner, limit=25):
-        orders = self.env["refuge.service.order"].sudo().search(
-            [("partner_id", "=", partner.id)],
-            order="order_datetime desc, id desc",
+        orders = self.env["pos.order"].sudo().search(
+            [("partner_id", "=", partner.id), ("state", "!=", "cancel")],
+            order="date_order desc, id desc",
             limit=limit,
         )
         return [self._serialize_order(order) for order in orders]
@@ -171,20 +171,25 @@ class RefugeAppService(models.AbstractModel):
         return self._build_staff_payload(week, week_start, session, role="admin", include_stock=True, include_customers=True)
 
     def _build_staff_payload(self, week, week_start, session, role, include_stock, include_customers):
-        orders = self.env["refuge.service.order"].sudo().search([], order="order_datetime desc, id desc", limit=40)
+        orders = self.env["pos.order"].sudo().search(
+            self.env["pos.order"]._refuge_kitchen_domain(),
+            order="date_order desc, id desc",
+            limit=40,
+        )
         tables = self.env["refuge.table"].sudo().search([], order="sequence, name")
         employees = self.env["hr.employee"].sudo().search([], order="name asc")
         shifts = self._shifts_for_week(week)
         opening_slots = self.env.company.refuge_opening_slot_ids.sorted(key=lambda slot: (int(slot.weekday), slot.start_hour))
 
         active_order_counts = {
-            row["table_id"][0]: row["table_id_count"]
-            for row in self.env["refuge.service.order"].sudo().read_group(
-                [("state", "in", ["pending", "preparing", "ready"]), ("table_id", "!=", False)],
-                ["table_id"],
-                ["table_id"],
+            row["refuge_table_id"][0]: row["refuge_table_id_count"]
+            for row in self.env["pos.order"].sudo().read_group(
+                self.env["pos.order"]._refuge_kitchen_domain()
+                + [("refuge_table_id", "!=", False)],
+                ["refuge_table_id"],
+                ["refuge_table_id"],
             )
-            if row.get("table_id")
+            if row.get("refuge_table_id")
         }
 
         employee_shift_hours = defaultdict(float)
@@ -234,9 +239,9 @@ class RefugeAppService(models.AbstractModel):
             "calendar_week_start": fields.Date.to_string(week_start),
             "active_week_id": week.id,
             "stats": {
-                "pending_orders": len(orders.filtered(lambda order: order.state == "pending")),
-                "preparing_orders": len(orders.filtered(lambda order: order.state == "preparing")),
-                "ready_orders": len(orders.filtered(lambda order: order.state == "ready")),
+                "pending_orders": len(orders.filtered(lambda order: order.refuge_preparation_state == "pending")),
+                "preparing_orders": len(orders.filtered(lambda order: order.refuge_preparation_state == "preparing")),
+                "ready_orders": len(orders.filtered(lambda order: order.refuge_preparation_state == "ready")),
                 "active_tables": len(tables.filtered("active")),
                 "low_stock_products": low_stock_count,
                 "loyalty_clients": len(customers.filtered(lambda partner: partner.refuge_loyalty_points >= 50))
@@ -284,7 +289,7 @@ class RefugeAppService(models.AbstractModel):
                     "name": partner.name,
                     "email": partner.email or "",
                     "phone": partner.phone or "",
-                    "points": partner.refuge_loyalty_points,
+                    "points": partner.refuge_get_loyalty_points(),
                     "status": partner.refuge_loyalty_status or "",
                     "total_spent": partner.refuge_total_spent,
                     "last_activity": partner.refuge_loyalty_last_activity.isoformat()
@@ -358,40 +363,48 @@ class RefugeAppService(models.AbstractModel):
         }
 
     @api.model
-    def create_table_order(self, token, lines, note=False, customer_name=False):
+    def create_table_order(
+        self,
+        token,
+        lines,
+        note=False,
+        customer_name=False,
+        loyalty_reward_code=False,
+        loyalty_free_product_id=False,
+        loyalty_selections=False,
+    ):
         table = self._get_table_by_token(token)
         role = self._get_app_role()
         partner = False
         if role == "client" and not self.env.user._is_public():
             partner = self.env.user.partner_id
             customer_name = partner.name
-        product_ids = [line["product_id"] for line in lines]
-        products = self.env["product.product"].sudo().browse(product_ids)
-        mapped = {product.id: product for product in products}
-        order = self.env["refuge.service.order"].sudo().create(
-            {
-                "source": "table",
-                "state": "pending",
-                "table_id": table.id,
-                "partner_id": partner.id if partner else False,
-                "customer_name": customer_name or False,
-                "note": note or False,
-                "line_ids": [
-                    (
-                        0,
-                        0,
-                        {
-                            "product_id": line["product_id"],
-                            "qty": line["qty"],
-                            "price_unit": mapped[line["product_id"]].lst_price,
-                        },
-                    )
-                    for line in lines
-                    if mapped.get(line["product_id"])
-                ],
-            }
+        if (loyalty_selections or loyalty_reward_code) and not partner:
+            raise UserError(_("Connexion client requise pour utiliser la fidelite."))
+        order = self.env["pos.order"].sudo().refuge_create_table_order(
+            table,
+            lines,
+            partner=partner,
+            customer_name=customer_name,
+            note=note,
+            loyalty_reward_code=loyalty_reward_code or False,
+            loyalty_free_product_id=loyalty_free_product_id or False,
+            loyalty_selections=loyalty_selections or False,
         )
-        return {"success": True, "order_name": order.name}
+        result = {"success": True, "order_name": order.pos_reference or order.name}
+        if partner:
+            result["loyalty_points"] = partner.refuge_get_loyalty_points()
+        return result
+
+    @api.model
+    def get_loyalty_options(self, lines):
+        """Options de recompense pour le panier courant (client connecte)."""
+        if self._get_app_role() != "client" or self.env.user._is_public():
+            return {"points": 0, "cart_eligible_drinks": [], "discount_options": []}
+        partner = self.env.user.partner_id
+        payload = partner.refuge_loyalty_get_options_payload(lines)
+        payload["status"] = partner.refuge_loyalty_status or ""
+        return payload
 
     def _get_table_by_token(self, token):
         table = self.env["refuge.table"].sudo().search([("token", "=", token), ("active", "=", True)], limit=1)
@@ -405,17 +418,10 @@ class RefugeAppService(models.AbstractModel):
     def set_order_state(self, order_id, target_state):
         if self._get_app_role() not in ("employee", "admin"):
             raise AccessError(_("Acces refuse."))
-        order = self.env["refuge.service.order"].sudo().browse(order_id).exists()
+        order = self.env["pos.order"].sudo().browse(order_id).exists()
         if not order:
             return False
-        if target_state == "pending":
-            order.write({"state": "pending"})
-        elif target_state == "preparing":
-            order.action_set_preparing()
-        elif target_state == "ready":
-            order.action_set_ready()
-        elif target_state == "cancelled":
-            order.action_cancel()
+        order.refuge_set_preparation_state(target_state)
         return True
 
     @api.model
@@ -713,15 +719,17 @@ class RefugeAppService(models.AbstractModel):
         }
 
     def _serialize_order(self, order):
+        table = order.refuge_table_id
         return {
             "id": order.id,
-            "name": order.name,
-            "source": order.source,
-            "state": order.state,
-            "table_id": order.table_id.id if order.table_id else False,
-            "table_name": order.table_id.name if order.table_id else "",
-            "customer_name": order.customer_name or "",
-            "order_datetime": order.order_datetime.isoformat() if order.order_datetime else False,
+            "name": order.pos_reference or order.name,
+            "source": order.refuge_source or "pos",
+            "state": order.refuge_preparation_state or "pending",
+            "pos_state": order.state,
+            "table_id": table.id if table else False,
+            "table_name": table.name if table else "",
+            "customer_name": order.refuge_customer_name or (order.partner_id.name if order.partner_id else ""),
+            "order_datetime": order.date_order.isoformat() if order.date_order else False,
             "amount_total": order.amount_total,
             "note": order.note or "",
             "lines": [
@@ -730,9 +738,9 @@ class RefugeAppService(models.AbstractModel):
                     "product_name": self._product_label(line.product_id),
                     "qty": line.qty,
                     "price_unit": line.price_unit,
-                    "subtotal": line.subtotal,
+                    "subtotal": line.price_subtotal,
                 }
-                for line in order.line_ids.sorted("id")
+                for line in order.lines.sorted("id")
             ],
         }
 

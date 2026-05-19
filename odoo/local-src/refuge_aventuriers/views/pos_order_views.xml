@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_pos_order_tree_refuge" model="ir.ui.view">
+        <field name="name">pos.order.tree.refuge</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_order_tree"/>
+        <field name="arch" type="xml">
+            <field name="state" position="after">
+                <field name="refuge_preparation_state" optional="show"/>
+                <field name="refuge_source" optional="hide"/>
+                <field name="refuge_table_id" optional="show"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_pos_order_form_refuge" model="ir.ui.view">
+        <field name="name">pos.order.form.refuge</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_refuge_prep_pending" type="object" string="En attente" invisible="refuge_preparation_state == 'pending'"/>
+                <button name="action_refuge_prep_preparing" type="object" string="En preparation" class="btn-primary" invisible="refuge_preparation_state == 'preparing'"/>
+                <button name="action_refuge_prep_ready" type="object" string="Prete" class="btn-success" invisible="refuge_preparation_state == 'ready'"/>
+                <field name="refuge_preparation_state" widget="statusbar" statusbar_visible="pending,preparing,ready,done,cancelled"/>
+            </xpath>
+            <field name="partner_id" position="after">
+                <field name="refuge_source"/>
+                <field name="refuge_table_id"/>
+                <field name="refuge_customer_name"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="action_refuge_pos_orders" model="ir.actions.act_window">
+        <field name="name">Commandes POS</field>
+        <field name="res_model">pos.order</field>
+        <field name="view_mode">tree,form</field>
+        <field name="domain">[('state', '!=', 'cancel'), ('refuge_preparation_state', 'in', ['pending', 'preparing', 'ready'])]</field>
+    </record>
+</odoo>

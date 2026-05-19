@@ -1,6 +1,5 @@
 /** @odoo-module **/
 
-import "refuge_aventuriers.assets_app.bundle.xml";
 import { App } from "@odoo/owl";
 import { makeEnv } from "@web/env";
 import { session } from "@web/session";

@@ -45,25 +45,49 @@ class RefugeBarmanDashboard extends Component {
         this.state.errorMessage = null;
         try {
             const orders = await this.orm.searchRead(
-                "refuge.service.order",
-                [["state", "!=", "cancelled"]],
-                ["name", "source", "table_id", "customer_name", "order_datetime", "amount_total", "state", "line_ids"]
+                "pos.order",
+                [
+                    ["state", "!=", "cancel"],
+                    ["refuge_preparation_state", "in", ["pending", "preparing", "ready"]],
+                ],
+                [
+                    "name",
+                    "pos_reference",
+                    "refuge_source",
+                    "refuge_table_id",
+                    "refuge_customer_name",
+                    "date_order",
+                    "amount_total",
+                    "refuge_preparation_state",
+                    "lines",
+                ]
             );
-            const lineIds = orders.flatMap((order) => order.line_ids);
+            const lineIds = orders.flatMap((order) => order.lines);
             const lines = lineIds.length
                 ? await this.orm.searchRead(
-                      "refuge.service.order.line",
+                      "pos.order.line",
                       [["id", "in", lineIds]],
-                      ["order_id", "product_id", "qty", "subtotal"]
+                      ["order_id", "product_id", "qty", "price_subtotal"]
                   )
                 : [];
             const linesByOrder = {};
             for (const line of lines) {
                 const orderId = line.order_id[0];
                 linesByOrder[orderId] ||= [];
-                linesByOrder[orderId].push(line);
+                linesByOrder[orderId].push({
+                    ...line,
+                    subtotal: line.price_subtotal,
+                });
             }
-            this.state.orders = orders;
+            this.state.orders = orders.map((order) => ({
+                ...order,
+                name: order.pos_reference || order.name,
+                source: order.refuge_source,
+                customer_name: order.refuge_customer_name,
+                order_datetime: order.date_order,
+                state: order.refuge_preparation_state,
+                table_id: order.refuge_table_id,
+            }));
             this.state.linesByOrder = linesByOrder;
         } catch (_error) {
             this.state.errorMessage =
@@ -73,7 +97,15 @@ class RefugeBarmanDashboard extends Component {
     }
 
     async setState(order, methodName) {
-        await this.orm.call("refuge.service.order", methodName, [[order.id]]);
+        const methodMap = {
+            action_set_preparing: "action_refuge_prep_preparing",
+            action_set_ready: "action_refuge_prep_ready",
+        };
+        const posMethod = methodMap[methodName];
+        if (!posMethod) {
+            return;
+        }
+        await this.orm.call("pos.order", posMethod, [[order.id]]);
         await this.loadOrders(true);
         this.notification.add(_t("Commande mise a jour."), { type: "success" });
     }

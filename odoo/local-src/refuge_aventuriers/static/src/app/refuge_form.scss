@@ -1,0 +1,121 @@
+// Tokens + formulaires partages (page login, sans le bundle control center complet)
+.refuge-standalone {
+    --rfcc-bg: #f4f5f7;
+    --rfcc-surface: #ffffff;
+    --rfcc-surface-2: #f9fafb;
+    --rfcc-border: #e5e7eb;
+    --rfcc-border-strong: #d1d5db;
+    --rfcc-ink: #111827;
+    --rfcc-muted: #6b7280;
+    --rfcc-subtle: #9ca3af;
+    --rfcc-primary: #1f2937;
+    --rfcc-primary-hover: #111827;
+    --rfcc-accent: #2563eb;
+    --rfcc-accent-soft: #eff6ff;
+    --rfcc-danger: #dc2626;
+    --rfcc-danger-soft: #fef2f2;
+    --rfcc-radius: 10px;
+    --rfcc-radius-sm: 6px;
+    --rfcc-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
+    --rfcc-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+    box-sizing: border-box;
+    color: var(--rfcc-ink);
+    font-family: var(--rfcc-font);
+    margin: 0;
+
+    *,
+    *::before,
+    *::after {
+        box-sizing: border-box;
+    }
+}
+
+.rfcc-label {
+    color: var(--rfcc-muted);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 500;
+    margin-bottom: 0.35rem;
+}
+
+.rfcc-input,
+.rfcc-select {
+    background: var(--rfcc-surface);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius-sm);
+    color: var(--rfcc-ink);
+    display: block;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    padding: 0.45rem 0.65rem;
+    transition: border-color 0.15s;
+    width: 100%;
+
+    &:focus {
+        border-color: var(--rfcc-accent);
+        outline: none;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    &--block {
+        width: 100%;
+    }
+}
+
+.rfcc-login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+.mb-3 {
+    margin-bottom: 0.75rem;
+}
+
+.rfcc-btn {
+    align-items: center;
+    border: 1px solid transparent;
+    border-radius: var(--rfcc-radius-sm);
+    cursor: pointer;
+    display: inline-flex;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    gap: 0.4rem;
+    justify-content: center;
+    line-height: 1.4;
+    padding: 0.5rem 0.875rem;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    white-space: nowrap;
+
+    &:disabled {
+        cursor: not-allowed;
+        opacity: 0.5;
+    }
+}
+
+.rfcc-btn--block {
+    width: 100%;
+}
+
+.rfcc-btn--primary {
+    background: var(--rfcc-primary);
+    border-color: var(--rfcc-primary);
+    color: #fff;
+
+    &:hover:not(:disabled) {
+        background: var(--rfcc-primary-hover);
+    }
+}
+
+.rfcc-btn--link {
+    background: transparent;
+    border: none;
+    color: var(--rfcc-accent);
+    padding: 0.35rem 0.5rem;
+
+    &:hover:not(:disabled) {
+        text-decoration: underline;
+    }
+}

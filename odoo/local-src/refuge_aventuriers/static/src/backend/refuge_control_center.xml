@@ -28,7 +28,7 @@
                             Mon profil
                         </button>
                         <button t-if="isStaffRole" type="button" class="rfcc-user-menu__item" t-on-click="() => this.openOdooBackend()">
-                            <i class="fa fa-arrow-up-right-from-square"/>
+                            <i class="fa fa-external-link"/>
                             Retour Odoo
                         </button>
                         <button type="button" class="rfcc-user-menu__item rfcc-user-menu__item--danger" t-on-click="() => this.logout()">
@@ -94,11 +94,65 @@
                         <p>Centre d'exploitation — bar, salle, stocks et planning</p>
                         <span class="rfcc-topbar__page" t-esc="activeTabLabel"/>
                     </div>
-                    <div class="rfcc-topbar__actions" t-if="isStaffRole">
+                    <div class="rfcc-topbar__actions rfcc-topbar__actions--desktop" t-if="isStaffRole">
                         <button type="button" class="rfcc-btn rfcc-btn--ghost rfcc-btn--sm" t-on-click="() => this.selectTab('orders')">Commandes</button>
                         <button type="button" class="rfcc-btn rfcc-btn--primary rfcc-btn--sm" t-on-click="() => this.refresh()">Rafraichir</button>
                     </div>
+                    <div class="rfcc-topbar__account rfcc-topbar__account--mobile">
+                        <t t-if="isLoggedIn">
+                            <button type="button"
+                                    class="rfcc-user-trigger rfcc-user-trigger--compact"
+                                    t-att-class="state.userMenuOpen ? 'rfcc-user-trigger rfcc-user-trigger--compact is-open' : 'rfcc-user-trigger rfcc-user-trigger--compact'"
+                                    t-on-click.stop="() => this.toggleUserMenu()">
+                                <span class="rfcc-user-trigger__avatar" t-esc="userInitials"/>
+                                <i class="fa fa-chevron-down rfcc-user-trigger__chevron"/>
+                            </button>
+                            <div t-if="state.userMenuOpen" class="rfcc-user-menu rfcc-user-menu--mobile" t-on-click.stop="">
+                                <button t-if="showUserProfileMenu" type="button" class="rfcc-user-menu__item" t-on-click="() => this.goToUserProfile()">
+                                    <i class="fa fa-user"/> Mon profil
+                                </button>
+                                <button t-if="isStaffRole" type="button" class="rfcc-user-menu__item" t-on-click="() => this.openOdooBackend()">
+                                    <i class="fa fa-external-link"/> Retour Odoo
+                                </button>
+                                <button type="button" class="rfcc-user-menu__item rfcc-user-menu__item--danger" t-on-click="() => this.logout()">
+                                    <i class="fa fa-sign-out"/> Deconnexion
+                                </button>
+                            </div>
+                        </t>
+                        <button t-else="" type="button" class="rfcc-btn rfcc-btn--ghost rfcc-btn--sm" t-on-click="() => this.openMobileAuth()">
+                            <i class="fa fa-user"/> Connexion
+                        </button>
+                    </div>
                 </header>
+
+                <div t-if="state.mobileAuthOpen and !isLoggedIn" class="rfcc-mobile-auth" t-on-click="() => this.closeMobileAuth()">
+                    <div class="rfcc-mobile-auth__sheet" t-on-click.stop="">
+                        <header class="rfcc-mobile-auth__head">
+                            <strong>Connexion</strong>
+                            <button type="button" class="rfcc-btn rfcc-btn--ghost rfcc-btn--sm" t-on-click="() => this.closeMobileAuth()">Fermer</button>
+                        </header>
+                        <t t-if="state.auth.panel === 'login'">
+                            <label class="rfcc-label">Email</label>
+                            <input class="rfcc-input rfcc-input--block mb-2" type="email" t-att-value="state.auth.email" t-on-input="(ev) => this.setAuthField('email', ev.target.value)"/>
+                            <label class="rfcc-label">Mot de passe</label>
+                            <input class="rfcc-input rfcc-input--block mb-2" type="password" t-att-value="state.auth.password" t-on-input="(ev) => this.setAuthField('password', ev.target.value)"/>
+                            <button type="button" class="rfcc-btn rfcc-btn--primary rfcc-btn--block rfcc-btn--sm mb-2" t-att-disabled="state.auth.submitting" t-on-click="() => this.login()">Connexion</button>
+                            <button type="button" class="rfcc-btn rfcc-btn--link" t-on-click="() => this.setAuthPanel('register')">Creer un compte</button>
+                        </t>
+                        <t t-else="">
+                            <label class="rfcc-label">Nom</label>
+                            <input class="rfcc-input rfcc-input--block mb-2" t-att-value="state.auth.name" t-on-input="(ev) => this.setAuthField('name', ev.target.value)"/>
+                            <label class="rfcc-label">Email</label>
+                            <input class="rfcc-input rfcc-input--block mb-2" type="email" t-att-value="state.auth.email" t-on-input="(ev) => this.setAuthField('email', ev.target.value)"/>
+                            <label class="rfcc-label">Telephone</label>
+                            <input class="rfcc-input rfcc-input--block mb-2" t-att-value="state.auth.phone" t-on-input="(ev) => this.setAuthField('phone', ev.target.value)"/>
+                            <label class="rfcc-label">Mot de passe</label>
+                            <input class="rfcc-input rfcc-input--block mb-2" type="password" t-att-value="state.auth.password" t-on-input="(ev) => this.setAuthField('password', ev.target.value)"/>
+                            <button type="button" class="rfcc-btn rfcc-btn--primary rfcc-btn--block rfcc-btn--sm mb-2" t-att-disabled="state.auth.submitting" t-on-click="() => this.register()">S'inscrire</button>
+                            <button type="button" class="rfcc-btn rfcc-btn--link" t-on-click="() => this.setAuthPanel('login')">Deja un compte ?</button>
+                        </t>
+                    </div>
+                </div>
 
                 <nav class="rfcc-mobile-nav" aria-label="Navigation mobile">
                     <button t-foreach="navigationTabs"
@@ -133,6 +187,7 @@
                             tableName="state.orderTableName"
                             customerName="orderCustomerName"
                             customerNameReadonly="isClientLoggedIn"
+                            loyaltyPoints="sessionProfile ? sessionProfile.points : 0"
                         />
                     </section>
 
@@ -542,8 +597,11 @@
                                                 type="button"
                                                 class="rfcc-order-lines__toggle"
                                                 t-on-click="() => this.toggleOrderLines(order.id)">
-                                            <t t-if="isOrderLinesExpanded(order.id)">⌄ Voir Moins</t>
-                                            <t t-else="">⌃ Voir Plus</t>
+                                            <span>
+                                                <t t-if="isOrderLinesExpanded(order.id)">Voir moins</t>
+                                                <t t-else="">Voir plus</t>
+                                            </span>
+                                            <i class="fa" t-att-class="isOrderLinesExpanded(order.id) ? 'fa-chevron-up' : 'fa-chevron-down'"/>
                                         </button>
                                     </div>
                                     <div class="rfcc-card__foot rfcc-card__foot--order">

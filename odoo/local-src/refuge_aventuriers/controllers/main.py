@@ -1,6 +1,7 @@
 from odoo import http
 from odoo.exceptions import AccessError
 from odoo.http import request
+from werkzeug.utils import redirect as werkzeug_redirect
 
 # Methodes exposées aux visiteurs (auth=public) via /refuge/api/call
 _REFUGE_PUBLIC_METHODS = frozenset(
@@ -9,7 +10,24 @@ _REFUGE_PUBLIC_METHODS = frozenset(
         "get_session_context",
         "get_menu_data",
         "create_table_order",
+        "get_loyalty_options",
         "register_client",
+    }
+)
+
+# Methodes reservees aux utilisateurs connectes (app OWL autonome /refuge/app)
+_REFUGE_AUTH_METHODS = frozenset(
+    {
+        "set_order_state",
+        "validate_shift",
+        "save_shift",
+        "delete_shift",
+        "generate_planning_week",
+        "validate_planning_week",
+        "apply_template_to_week",
+        "save_week_as_default_template",
+        "update_staff_profile",
+        "change_staff_password",
     }
 )
 
@@ -24,6 +42,8 @@ class RefugeControllers(http.Controller):
             session_info = request.env["ir.http"].session_info()
         except Exception:
             session_info = {"uid": False}
+        if request.db and not session_info.get("db"):
+            session_info["db"] = request.db
         response = request.render(
             "refuge_aventuriers.refuge_login_index",
             {
@@ -34,6 +54,9 @@ class RefugeControllers(http.Controller):
         )
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    # /web/login : laisse le controleur standard Odoo (POS, backend).
+    # Login Refuge custom : / et /refuge/login uniquement.
 
     @http.route("/", type="http", auth="public", priority=100)
     def refuge_home(self, debug=False, **kwargs):
@@ -68,10 +91,14 @@ class RefugeControllers(http.Controller):
     @http.route("/refuge/api/call", type="json", auth="public", csrf=False)
     def refuge_api_call(self, method, args=None, kwargs=None):
         """Pont JSON pour l'app OWL sans passer par call_kw (auth=user)."""
-        if method not in _REFUGE_PUBLIC_METHODS:
-            raise AccessError("Methode non autorisee.")
         service = request.env["refuge.app.service"]
-        return getattr(service, method)(*(args or []), **(kwargs or {}))
+        if method in _REFUGE_PUBLIC_METHODS:
+            return getattr(service, method)(*(args or []), **(kwargs or {}))
+        if method in _REFUGE_AUTH_METHODS:
+            if request.env.user._is_public():
+                raise AccessError("Connexion requise.")
+            return getattr(service, method)(*(args or []), **(kwargs or {}))
+        raise AccessError("Methode non autorisee.")
 
     @http.route("/refuge/menu/<string:token>", type="http", auth="public", website=True)
     def refuge_menu(self, token, **kwargs):
@@ -82,7 +109,22 @@ class RefugeControllers(http.Controller):
         return request.env["refuge.app.service"].get_menu_data(token)
 
     @http.route("/refuge/order/create", type="json", auth="public", website=True, csrf=False)
-    def refuge_create_order(self, token, customer_name, note, lines):
+    def refuge_create_order(
+        self,
+        token,
+        customer_name,
+        note,
+        lines,
+        loyalty_reward_code=None,
+        loyalty_free_product_id=None,
+        loyalty_selections=None,
+    ):
         return request.env["refuge.app.service"].create_table_order(
-            token, lines, note=note, customer_name=customer_name
+            token,
+            lines,
+            note=note,
+            customer_name=customer_name,
+            loyalty_reward_code=loyalty_reward_code,
+            loyalty_free_product_id=loyalty_free_product_id,
+            loyalty_selections=loyalty_selections,
         )

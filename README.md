@@ -47,6 +47,13 @@ Application Odoo disponible sur [http://localhost:8071](http://localhost:8071).
 ## Mise a jour module apres modifications
 
 ```bash
-docker exec odoo17-iut-odoo-run-8855eb62a6b2 odoo -d odoodb3 -u refuge_aventuriers --stop-after-init --http-port=8079
+docker compose exec odoo odoo -d odoodb3 -u refuge_aventuriers --stop-after-init --workers=0 --http-port=8079
+docker compose restart odoo
+# Attendre ~10 s puis precharger les assets (evite page blanche au 1er chargement)
+sleep 10
+curl -sf "http://localhost:8071/web/login" >/dev/null
+curl -sf "http://localhost:8071/refuge/login" >/dev/null || true
 ```
+
+Le POS utilise le login Odoo standard (`/web/login?redirect=/pos/...`). Le login Refuge custom reste sur `/` et `/refuge/login`.
 

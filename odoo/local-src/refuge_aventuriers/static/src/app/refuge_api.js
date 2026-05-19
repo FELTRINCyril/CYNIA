@@ -14,11 +14,26 @@ export function refugeMenuData(token) {
     return jsonrpc(`/refuge/menu/data/${token}`, {});
 }
 
-export function refugeCreateOrder(token, lines, note, customerName) {
+export function refugeCreateOrder(
+    token,
+    lines,
+    note,
+    customerName,
+    loyaltySelections = false
+) {
     return jsonrpc("/refuge/order/create", {
         token,
         lines,
         note: note || false,
         customer_name: customerName || false,
+        loyalty_selections: loyaltySelections || false,
+    });
+}
+
+export function refugeLoyaltyOptions(lines) {
+    return jsonrpc("/refuge/api/call", {
+        method: "get_loyalty_options",
+        args: [lines],
+        kwargs: {},
     });
 }

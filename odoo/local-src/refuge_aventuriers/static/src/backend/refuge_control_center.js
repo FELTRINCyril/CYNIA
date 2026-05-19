@@ -65,6 +65,7 @@ const CALENDAR_PX_PER_HOUR = 40;
 export class RefugeControlCenter extends Component {
     static template = "refuge_aventuriers.RefugeControlCenter";
     static components = { RefugeOrderPanel };
+    orderLinesPreviewCount = ORDER_LINES_PREVIEW_COUNT;
 
     setup() {
         this.orm = useService("orm");
@@ -83,6 +84,7 @@ export class RefugeControlCenter extends Component {
             stockPage: 1,
             stockPageSize: 24,
             userMenuOpen: false,
+            mobileAuthOpen: false,
             customerFilter: "all",
             activeWeekId: null,
             calendarWeekStart: formatLocalDate(mondayOf(new Date())),
@@ -585,11 +587,11 @@ export class RefugeControlCenter extends Component {
     }
 
     onDocumentClick(ev) {
-        if (!this.state.userMenuOpen) {
-            return;
-        }
-        if (!ev.target.closest(".rfcc-sidebar__user-wrap")) {
-            this.state.userMenuOpen = false;
+        if (this.state.userMenuOpen) {
+            const inUserMenu = ev.target.closest(".rfcc-sidebar__user-wrap, .rfcc-topbar__account--mobile");
+            if (!inUserMenu) {
+                this.state.userMenuOpen = false;
+            }
         }
     }
 
@@ -601,9 +603,31 @@ export class RefugeControlCenter extends Component {
         this.state.userMenuOpen = false;
     }
 
+    openMobileAuth() {
+        this.state.mobileAuthOpen = true;
+        this.state.auth.panel = "login";
+    }
+
+    closeMobileAuth() {
+        this.state.mobileAuthOpen = false;
+    }
+
     goToUserProfile() {
         this.closeUserMenu();
+        this.closeMobileAuth();
         this.selectTab("profile");
+    }
+
+    getLoginRedirectUrl() {
+        const params = new URLSearchParams(window.location.search);
+        const redirect = params.get("redirect");
+        if (redirect) {
+            return redirect;
+        }
+        if (this.role === "employee" || this.role === "admin") {
+            return "/web";
+        }
+        return "/refuge/app";
     }
 
     setOrderFilter(filter) {
@@ -652,11 +676,14 @@ export class RefugeControlCenter extends Component {
     }
 
     async setOrderState(order, targetState) {
+        const previousState = order.state;
+        order.state = targetState;
         try {
-            await this.orm.call("refuge.app.service", "set_order_state", [order.id, targetState]);
+            await refugeApiCall("set_order_state", [order.id, targetState]);
             await this.loadApp(true);
-            this.addToast(`Commande ${order.name} mise a jour.`, "success");
+            this.addToast(`Commande ${order.name} : ${this.orderStateLabel(targetState)}.`, "success");
         } catch (error) {
+            order.state = previousState;
             this.addToast(this.extractOdooError(error), "info");
         }
     }
@@ -878,7 +905,13 @@ export class RefugeControlCenter extends Component {
                 login: email.trim(),
                 password,
             });
-            window.location.reload();
+            this.closeMobileAuth();
+            const redirect = new URLSearchParams(window.location.search).get("redirect");
+            if (redirect) {
+                window.location.href = redirect;
+            } else {
+                window.location.reload();
+            }
         } catch (_error) {
             this.addToast("Identifiants incorrects.", "info");
         } finally {
@@ -899,7 +932,13 @@ export class RefugeControlCenter extends Component {
                 login: email.trim(),
                 password,
             });
-            window.location.reload();
+            this.closeMobileAuth();
+            const redirect = new URLSearchParams(window.location.search).get("redirect");
+            if (redirect) {
+                window.location.href = redirect;
+            } else {
+                window.location.reload();
+            }
         } catch (error) {
             this.addToast(error?.data?.message || "Inscription impossible.", "info");
         } finally {
@@ -1955,6 +1994,7 @@ export class RefugeControlCenter extends Component {
             pending: "En attente",
             preparing: "En préparation",
             ready: "Prête",
+            done: "Terminée",
             cancelled: "Annulée",
         }[state] || state;
     }
