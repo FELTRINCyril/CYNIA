@@ -1,4 +1,8 @@
+import logging
+
 from odoo import api, fields, models
+
+_logger = logging.getLogger(__name__)
 
 
 class PosOrder(models.Model):
@@ -58,6 +62,29 @@ class PosOrder(models.Model):
             }
         )
         return data
+
+    def _generate_pos_order_invoice(self):
+        """Facture sans PDF : wkhtmltopdf est souvent indisponible en dev Docker."""
+        try:
+            return super(PosOrder, self.with_context(generate_pdf=False))._generate_pos_order_invoice()
+        except Exception as error:
+            _logger.warning(
+                "Refuge POS : facture creee sans document PDF (%s: %s)",
+                type(error).__name__,
+                error,
+            )
+            orders_with_move = self.filtered("account_move")
+            if orders_with_move:
+                return {
+                    "name": "Customer Invoice",
+                    "view_mode": "form",
+                    "view_id": self.env.ref("account.view_move_form").id,
+                    "res_model": "account.move",
+                    "type": "ir.actions.act_window",
+                    "target": "current",
+                    "res_id": orders_with_move.account_move[:1].id,
+                }
+            raise
 
     def _process_saved_order(self, draft):
         result = super()._process_saved_order(draft)

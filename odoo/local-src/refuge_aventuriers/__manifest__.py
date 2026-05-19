@@ -1,12 +1,14 @@
 {
     "name": "Refuge des Aventuriers",
-    "version": "17.0.1.2.15",
+    "version": "17.0.1.2.18",
     "summary": "Migration metier complete du Refuge des Aventuriers",
     "author": "OpenAI",
     "license": "LGPL-3",
     "category": "Sales/Point of Sale",
     "depends": [
+        "account",
         "contacts",
+        "l10n_fr",
         "hr",
         "mail",
         "mrp",

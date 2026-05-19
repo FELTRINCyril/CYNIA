@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 from datetime import datetime, timedelta
@@ -14,6 +15,8 @@ from .refuge_reference_data import (
     REFUGE_REFERENCE_EMPLOYEES,
 )
 
+_logger = logging.getLogger(__name__)
+
 
 class RefugeSetupService(models.AbstractModel):
     _name = "refuge.setup.service"
@@ -23,20 +26,23 @@ class RefugeSetupService(models.AbstractModel):
     def run_full_setup(self):
         workbook = self._load_workbook_data()
         self._ensure_company_profile()
+        self._ensure_company_accounting()
         self._ensure_runtime_urls()
         refs = self._ensure_reference_data()
         suppliers = self._ensure_suppliers(workbook["Fournisseurs"])
         products = self._ensure_products(workbook["Produits"], refs, suppliers)
         reward_product = self._ensure_reward_product(refs)
         self._ensure_clients(workbook["Clients"])
-        employees = self._ensure_employees(workbook["Employés"])
-        self._ensure_employee_availability(workbook["Disponibilités Planning"], employees)
+        self._ensure_employees(workbook["Employés"])
         self.sync_reference_team_data()
+        employees = self._get_team_employees_dict()
+        self._ensure_employee_availability(workbook["Disponibilités Planning"], employees)
         self._ensure_tables()
         self._ensure_boms(workbook["Produits"], products)
         self._ensure_stock_levels(workbook["Produits"], products, refs["stock_location"])
         self._ensure_orderpoints(workbook["Produits"], products, refs["warehouse"])
         pos_config = self._ensure_pos_config(refs, reward_product)
+        self._ensure_admin_refuge_access()
         self.env.company.sudo().generate_schedule_template_from_preferences()
         self._ensure_demo_schedule()
         self._ensure_demo_dataset(products, suppliers, pos_config)
@@ -91,8 +97,44 @@ class RefugeSetupService(models.AbstractModel):
             )
         company._sync_opening_slots_from_days()
 
+    def _ensure_company_accounting(self):
+        """Installe un plan comptable si absent (requis pour journaux POS / paiements)."""
+        company = self.env.company.sudo()
+        if company.chart_template:
+            return
+        template = self.env.ref("l10n_fr.account_chart_template", raise_if_not_found=False)
+        if not template:
+            template = self.env.ref("l10n_generic_coa.configurable_chart_template", raise_if_not_found=False)
+        if template:
+            template.try_loading(company=company, install_demo=False)
+
+    def run_sae_compliance_refresh(self):
+        """Reapplique import Excel, POS, paiements et equipe (sans demo supplementaire)."""
+        workbook = self._load_workbook_data()
+        self._ensure_company_profile()
+        self._ensure_company_accounting()
+        self._ensure_runtime_urls()
+        refs = self._ensure_reference_data()
+        suppliers = self._ensure_suppliers(workbook["Fournisseurs"])
+        products = self._ensure_products(workbook["Produits"], refs, suppliers)
+        self._ensure_reward_product(refs)
+        self._ensure_clients(workbook["Clients"])
+        self._ensure_employees(workbook["Employés"])
+        self.sync_reference_team_data()
+        employees = self._get_team_employees_dict()
+        self._ensure_employee_availability(workbook["Disponibilités Planning"], employees)
+        self._ensure_tables()
+        self._ensure_boms(workbook["Produits"], products)
+        self._ensure_stock_levels(workbook["Produits"], products, refs["stock_location"])
+        self._ensure_orderpoints(workbook["Produits"], products, refs["warehouse"])
+        pos_config = self._ensure_pos_config(refs, self._ensure_reward_product(refs))
+        self._ensure_admin_refuge_access()
+        self.env.company.sudo().generate_schedule_template_from_preferences()
+        return pos_config
+
     def _load_workbook_data(self):
-        workbook_path = Path(__file__).resolve().parents[2] / "Refuge des Aventuriers - Donnees.xlsx"
+        module_data = Path(__file__).resolve().parent.parent / "data" / "Refuge des Aventuriers - Donnees.xlsx"
+        workbook_path = module_data if module_data.exists() else Path(__file__).resolve().parents[2] / "Refuge des Aventuriers - Donnees.xlsx"
         if not workbook_path.exists():
             # Keep setup operational when the source file is missing from the repository clone.
             # Existing data can still be managed, and integrators can later restore the workbook.
@@ -244,11 +286,34 @@ class RefugeSetupService(models.AbstractModel):
             }
         )
 
+    def _is_data_row(self, values, required_keys):
+        return all(values.get(key) not in (None, "", "/") for key in required_keys)
+
+    def _get_team_employees_dict(self):
+        employees = {}
+        for employee in self.env["hr.employee"].sudo().search([]):
+            employees[employee.name] = employee
+        return employees
+
+    def _resolve_planning_employee(self, label, employees):
+        employee = employees.get(label)
+        if employee:
+            return employee
+        for spec in REFUGE_REFERENCE_EMPLOYEES:
+            full_name = f"{spec['first_name']} {spec['last_name']}"
+            if label == full_name or label in spec.get("legacy_names", []):
+                return employees.get(full_name) or self.env["hr.employee"].sudo().search(
+                    [("name", "=", full_name)], limit=1
+                )
+        return self.env["hr.employee"].sudo().search([("name", "=", label)], limit=1)
+
     def _ensure_suppliers(self, rows):
         suppliers = {}
         header = rows[0]
         for row in rows[1:]:
             values = dict(zip(header, row))
+            if not self._is_data_row(values, ["Nom fournisseur"]):
+                continue
             partner = self.env["res.partner"].sudo().search(
                 [("name", "=", values["Nom fournisseur"]), ("is_company", "=", True)],
                 limit=1,
@@ -281,6 +346,8 @@ class RefugeSetupService(models.AbstractModel):
         header = rows[0]
         for row in rows[1:]:
             values = dict(zip(header, row))
+            if not self._is_data_row(values, ["Nom", "Catégorie"]):
+                continue
             category_code = self._category_code(values["Catégorie"])
             sale_price = self._to_float(values["Prix de vente (€)"]) or 0.0
             cost = self._to_float(values["Coût (€)"]) or 0.0
@@ -354,6 +421,8 @@ class RefugeSetupService(models.AbstractModel):
         header = rows[0]
         for row in rows[1:]:
             values = dict(zip(header, row))
+            if not self._is_data_row(values, ["Nom", "Prénom", "Email"]):
+                continue
             partner = self.env["res.partner"].sudo().search([("email", "=", values["Email"])], limit=1)
             partner_values = {
                 "name": f"{values['Prénom']} {values['Nom']}",
@@ -504,6 +573,17 @@ class RefugeSetupService(models.AbstractModel):
                     Availability.create(values)
         return employees
 
+    def _ensure_admin_refuge_access(self):
+        manager_group = self.env.ref("refuge_aventuriers.group_refuge_manager", raise_if_not_found=False)
+        if not manager_group:
+            return
+        admin_users = self.env["res.users"].sudo().search(
+            [("groups_id", "in", [self.env.ref("base.group_system").id])]
+        )
+        for user in admin_users:
+            if manager_group not in user.groups_id:
+                user.write({"groups_id": [Command.link(manager_group.id)]})
+
     def _ensure_employees(self, rows):
         employees = {}
         header = rows[0]
@@ -547,13 +627,17 @@ class RefugeSetupService(models.AbstractModel):
         user = users.search([("login", "=", login)], limit=1)
         if not user and employee.user_id:
             user = employee.user_id.sudo()
+        group_ids = [self.env.ref("base.group_user").id]
+        barman_group = self.env.ref("refuge_aventuriers.group_refuge_barman", raise_if_not_found=False)
+        if barman_group:
+            group_ids.append(barman_group.id)
         user_values = {
             "name": employee.name,
             "login": login,
             "email": values.get("Email professionnel") or employee.work_email or False,
             "phone": values.get("Téléphone") or employee.mobile_phone or False,
             "share": False,
-            "groups_id": [Command.set([self.env.ref("base.group_user").id])],
+            "groups_id": [Command.set(group_ids)],
         }
         if user:
             user.write(user_values)
@@ -581,7 +665,7 @@ class RefugeSetupService(models.AbstractModel):
         header = rows[2]
         for row in rows[3:]:
             values = dict(zip(header, row))
-            employee = employees.get(values["Employé"])
+            employee = self._resolve_planning_employee(values["Employé"], employees)
             if not employee:
                 continue
             preference = values["Préférence horaire"]
@@ -718,11 +802,15 @@ class RefugeSetupService(models.AbstractModel):
             refs["pos_categories"][key].id
             for key in ("biere", "vin_rouge", "vin_blanc", "cocktail", "alcool_fort", "soft")
         ]
+        company = self.env.company
         values = {
             "name": "Refuge des Aventuriers",
             "receipt_header": "Le Refuge des Aventuriers\nSavoie",
             "receipt_footer": "Merci et a bientot au Refuge des Aventuriers.",
             "module_pos_restaurant": True,
+            "iface_orderline_notes": True,
+            "iface_printbill": True,
+            "iface_splitbill": True,
             "limit_categories": True,
             "iface_available_categ_ids": [Command.set(available_categories)],
             "iface_start_categ_id": refs["pos_categories"]["cocktail"].id,
@@ -740,6 +828,7 @@ class RefugeSetupService(models.AbstractModel):
     def _ensure_pos_payment_methods(self, config):
         company = config.company_id or self.env.company
         config = config.sudo()
+        self._ensure_company_accounting()
         if config.has_active_session:
             return
         if not config.journal_id:
@@ -823,7 +912,22 @@ class RefugeSetupService(models.AbstractModel):
                         "company_id": company.id,
                     }
                 )
-            config.payment_method_ids = [Command.link(card_method.id)]
+            config.with_context(bypass_payment_method_ids_forbidden_change=True).write(
+                {"payment_method_ids": [Command.link(card_method.id)]}
+            )
+        # Retirer le mode « compte client » (split_transactions) s'il est le seul disponible :
+        # il impose un client et peut declencher une facture PDF au paiement.
+        orphan_pay_later = config.payment_method_ids.filtered(
+            lambda pm: pm.split_transactions and not pm.journal_id
+        )
+        if orphan_pay_later and len(config.payment_method_ids) <= 2:
+            config.with_context(bypass_payment_method_ids_forbidden_change=True).write(
+                {"payment_method_ids": [Command.unlink(*orphan_pay_later.ids)]}
+            )
+        if not config.payment_method_ids:
+            _logger.warning(
+                "Refuge POS : aucun mode de paiement configure (fermer la session POS puis relancer le setup)."
+            )
 
     def _ensure_pos_restaurant_tables(self, config):
         """Synchronise les refuge.table vers restaurant.floor / restaurant.table du POS."""
