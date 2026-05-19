@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="refuge_aventuriers.RefugeLoginPage" owl="1">
+        <div class="rfcc-login-page">
+            <div class="rfcc-login-page__bg" aria-hidden="true"/>
+            <div class="rfcc-login-card">
+                <header class="rfcc-login-card__brand">
+                    <span class="rfcc-login-card__logo">RA</span>
+                    <div>
+                        <p class="rfcc-login-card__eyebrow">Le Refuge des Aventuriers</p>
+                        <h1>Centre d'exploitation</h1>
+                    </div>
+                </header>
+                <p class="rfcc-login-card__lead">
+                    Connectez-vous pour acceder au bar, a la salle, aux stocks et au planning.
+                </p>
+
+                <form class="rfcc-login-form" t-on-submit.prevent="onSubmit">
+                    <t t-if="state.panel === 'login'">
+                        <label class="rfcc-label">Email</label>
+                        <input class="rfcc-input rfcc-input--block mb-3"
+                               type="email"
+                               autocomplete="username"
+                               t-att-value="state.email"
+                               t-on-input="(ev) => this.setField('email', ev.target.value)"/>
+                        <label class="rfcc-label">Mot de passe</label>
+                        <input class="rfcc-input rfcc-input--block mb-3"
+                               type="password"
+                               autocomplete="current-password"
+                               t-att-value="state.password"
+                               t-on-input="(ev) => this.setField('password', ev.target.value)"/>
+                    </t>
+                    <t t-else="">
+                        <label class="rfcc-label">Nom</label>
+                        <input class="rfcc-input rfcc-input--block mb-3"
+                               autocomplete="name"
+                               t-att-value="state.name"
+                               t-on-input="(ev) => this.setField('name', ev.target.value)"/>
+                        <label class="rfcc-label">Email</label>
+                        <input class="rfcc-input rfcc-input--block mb-3"
+                               type="email"
+                               autocomplete="email"
+                               t-att-value="state.email"
+                               t-on-input="(ev) => this.setField('email', ev.target.value)"/>
+                        <label class="rfcc-label">Telephone</label>
+                        <input class="rfcc-input rfcc-input--block mb-3"
+                               type="tel"
+                               autocomplete="tel"
+                               t-att-value="state.phone"
+                               t-on-input="(ev) => this.setField('phone', ev.target.value)"/>
+                        <label class="rfcc-label">Mot de passe</label>
+                        <input class="rfcc-input rfcc-input--block mb-3"
+                               type="password"
+                               autocomplete="new-password"
+                               t-att-value="state.password"
+                               t-on-input="(ev) => this.setField('password', ev.target.value)"/>
+                    </t>
+
+                    <p t-if="state.error" class="rfcc-login-form__error" t-esc="state.error"/>
+
+                    <button type="submit"
+                            class="rfcc-btn rfcc-btn--primary rfcc-btn--block"
+                            t-att-disabled="state.submitting">
+                        <t t-if="state.panel === 'login'">
+                            <t t-esc="state.submitting ? 'Connexion...' : 'Se connecter'"/>
+                        </t>
+                        <t t-else="">
+                            <t t-esc="state.submitting ? 'Inscription...' : 'Creer mon compte'"/>
+                        </t>
+                    </button>
+                </form>
+
+                <footer class="rfcc-login-card__foot">
+                    <button t-if="state.panel === 'login'"
+                            type="button"
+                            class="rfcc-btn rfcc-btn--link"
+                            t-on-click="() => this.setPanel('register')">
+                        Creer un compte client
+                    </button>
+                    <button t-else=""
+                            type="button"
+                            class="rfcc-btn rfcc-btn--link"
+                            t-on-click="() => this.setPanel('login')">
+                        Deja un compte ? Se connecter
+                    </button>
+                </footer>
+            </div>
+        </div>
+    </t>
+</templates>

@@ -21,6 +21,44 @@ class PosOrder(models.Model):
         )
         return values
 
+    @api.model
+    def _refuge_build_pos_reference(self, session, sequence_number, login_number=None):
+        login_number = login_number if login_number is not None else session.login_number
+        uid = f"{session.id:05d}-{login_number:03d}-{sequence_number:04d}"
+        return f"Order {uid}", uid
+
+    def _refuge_ensure_pos_reference(self):
+        for order in self:
+            reference = order.pos_reference
+            if reference and isinstance(reference, str):
+                continue
+            session = order.session_id
+            if not session:
+                continue
+            sequence_number = order.sequence_number or session.sequence_number
+            pos_reference, _uid = self._refuge_build_pos_reference(session, sequence_number)
+            order.write(
+                {
+                    "pos_reference": pos_reference,
+                    "sequence_number": sequence_number,
+                }
+            )
+            if session.sequence_number <= sequence_number:
+                session.sudo().write({"sequence_number": sequence_number + 1})
+
+    @api.model
+    def _export_for_ui(self, order):
+        order._refuge_ensure_pos_reference()
+        data = super()._export_for_ui(order)
+        data.update(
+            {
+                "refuge_loyalty_reward_code": order.refuge_loyalty_reward_code,
+                "refuge_loyalty_points_spent": order.refuge_loyalty_points_spent or 0,
+                "refuge_loyalty_reward_amount": 0,
+            }
+        )
+        return data
+
     def _process_saved_order(self, draft):
         result = super()._process_saved_order(draft)
         if not draft:

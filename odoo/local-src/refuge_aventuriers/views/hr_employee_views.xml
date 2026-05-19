@@ -9,10 +9,13 @@
                 <page string="Refuge">
                     <group>
                         <group>
+                            <field name="refuge_first_name"/>
+                            <field name="refuge_last_name"/>
                             <field name="job_id"/>
                             <field name="refuge_contract_type"/>
                             <field name="refuge_weekly_hours"/>
                             <field name="refuge_hire_date"/>
+                            <field name="private_phone"/>
                         </group>
                         <group>
                             <field name="refuge_preferred_start" widget="float_time"/>
@@ -23,8 +26,8 @@
                         </group>
                     </group>
                     <p class="text-muted">
-                        Les disponibilites par jour (O / ~ / X) se gerent dans l'application Refuge,
-                        onglet <strong>Equipe</strong>.
+                        Coordonnees et horaires preferes : onglet <strong>Mon profil</strong> dans l'app Refuge.
+                        Disponibilites par jour (O / ~ / X) : onglet <strong>Equipe</strong>.
                     </p>
                 </page>
             </xpath>

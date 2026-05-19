@@ -16,8 +16,31 @@ class RefugeTable(models.Model):
     active = fields.Boolean(default=True)
     seats = fields.Integer(default=4)
     note = fields.Char()
+    restaurant_table_id = fields.Many2one(
+        "restaurant.table",
+        string="Table POS",
+        copy=False,
+        ondelete="set null",
+    )
     public_url = fields.Char(compute="_compute_public_links")
     qr_code_url = fields.Char(compute="_compute_public_links")
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        tables = super().create(vals_list)
+        tables._sync_pos_restaurant_tables()
+        return tables
+
+    def write(self, vals):
+        res = super().write(vals)
+        if any(key in vals for key in ("name", "seats", "active", "sequence")):
+            self._sync_pos_restaurant_tables()
+        return res
+
+    def _sync_pos_restaurant_tables(self):
+        config = self.env["pos.config"].sudo().search([("name", "=", "Refuge des Aventuriers")], limit=1)
+        if config:
+            self.env["refuge.setup.service"].sudo()._ensure_pos_restaurant_tables(config)
 
     @api.depends("token")
     def _compute_public_links(self):

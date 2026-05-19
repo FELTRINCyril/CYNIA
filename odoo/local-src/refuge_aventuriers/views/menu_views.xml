@@ -67,12 +67,6 @@
         <field name="target">new</field>
     </record>
 
-    <record id="action_refuge_staff_app" model="ir.actions.act_url">
-        <field name="name">App Refuge (employe)</field>
-        <field name="url">/refuge/app</field>
-        <field name="target">new</field>
-    </record>
-
     <menuitem id="menu_refuge_root" name="Refuge des Aventuriers" sequence="5"/>
     <menuitem id="menu_refuge_live" name="Exploitation" parent="menu_refuge_root" sequence="5"/>
     <menuitem id="menu_refuge_data" name="Donnees" parent="menu_refuge_root" sequence="20"/>
@@ -81,7 +75,6 @@
     <menuitem id="menu_refuge_orders" name="Commandes" parent="menu_refuge_live" action="action_refuge_service_orders" sequence="5"/>
     <menuitem id="menu_refuge_barman" name="Espace Barman" parent="menu_refuge_live" action="action_refuge_barman_app_url" sequence="20" groups="refuge_aventuriers.group_refuge_barman,refuge_aventuriers.group_refuge_manager,base.group_system"/>
     <menuitem id="menu_refuge_planning" name="Planning" parent="menu_refuge_live" action="action_refuge_planning_app_url" sequence="30" groups="refuge_aventuriers.group_refuge_barman,refuge_aventuriers.group_refuge_manager,base.group_system"/>
-    <menuitem id="menu_refuge_staff_app" name="App Refuge employe" parent="menu_refuge_live" action="action_refuge_staff_app" sequence="15" groups="refuge_aventuriers.group_refuge_barman,refuge_aventuriers.group_refuge_manager,base.group_system"/>
     <menuitem id="menu_refuge_tables" name="Tables" parent="menu_refuge_live" action="action_refuge_tables" sequence="40"/>
 
     <menuitem id="menu_refuge_products" name="Produits" parent="menu_refuge_data" action="action_refuge_products" sequence="10"/>

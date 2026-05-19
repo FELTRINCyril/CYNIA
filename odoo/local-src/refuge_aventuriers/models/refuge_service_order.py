@@ -80,9 +80,15 @@ class RefugeServiceOrder(models.Model):
                 continue
 
             amount_total = sum(order.line_ids.mapped("subtotal"))
+            sequence_number = session.sequence_number
+            pos_reference, _uid = self.env["pos.order"]._refuge_build_pos_reference(
+                session, sequence_number
+            )
             pos_order = self.env["pos.order"].create(
                 {
-                    "name": f"{order.name}/TABLE",
+                    "name": pos_reference,
+                    "pos_reference": pos_reference,
+                    "sequence_number": sequence_number,
                     "session_id": session.id,
                     "company_id": session.company_id.id,
                     "partner_id": order.partner_id.id,
@@ -107,6 +113,7 @@ class RefugeServiceOrder(models.Model):
                     ],
                 }
             )
+            session.sudo().write({"sequence_number": sequence_number + 1})
             order.write(
                 {
                     "pos_order_id": pos_order.id,

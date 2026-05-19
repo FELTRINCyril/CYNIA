@@ -3,7 +3,7 @@
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { session } from "@web/session";
-import { Component, onWillStart, onWillUnmount, useState } from "@odoo/owl";
+import { Component, onMounted, onWillStart, onWillUnmount, useState } from "@odoo/owl";
 import { RefugeOrderPanel } from "../app/refuge_order";
 import { refugeApiCall } from "../app/refuge_api";
 
@@ -21,6 +21,8 @@ function pad(value) {
 function formatLocalDate(dateObj) {
     return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}`;
 }
+
+const ORDER_LINES_PREVIEW_COUNT = 4;
 
 function parseLocalDate(dateText) {
     if (!dateText) {
@@ -75,7 +77,12 @@ export class RefugeControlCenter extends Component {
             loading: true,
             tab: orderToken ? "order" : urlTab || "tables",
             orderFilter: "all",
+            expandedOrderLines: {},
             stockFilter: "all",
+            stockView: "products",
+            stockPage: 1,
+            stockPageSize: 24,
+            userMenuOpen: false,
             customerFilter: "all",
             activeWeekId: null,
             calendarWeekStart: formatLocalDate(mondayOf(new Date())),
@@ -93,8 +100,26 @@ export class RefugeControlCenter extends Component {
             isDragging: false,
             dragPreview: null,
             resizePreview: null,
+            staffProfile: {
+                saving: false,
+                passwordSaving: false,
+                passwordFormOpen: false,
+                draft: {
+                    first_name: "",
+                    last_name: "",
+                    email: "",
+                    private_phone: "",
+                    preferred_start: 10,
+                    preferred_end: 18,
+                    preferred_ends_next_day: false,
+                    current_password: "",
+                    new_password: "",
+                    new_password_confirm: "",
+                },
+            },
             modal: {
                 open: false,
+                readOnly: false,
                 saving: false,
                 entryId: null,
                 draft: {
@@ -117,6 +142,10 @@ export class RefugeControlCenter extends Component {
         this._pendingDragDay = null;
         this.onResizeMoveBound = (ev) => this.onResizeMove(ev);
         this.onResizeEndBound = () => this.onResizeEnd();
+        this._onDocumentClickBound = (ev) => this.onDocumentClick(ev);
+        onMounted(() => {
+            document.addEventListener("click", this._onDocumentClickBound);
+        });
         onWillStart(async () => {
             await this.loadApp();
             if (this.isStaffRole) {
@@ -128,6 +157,7 @@ export class RefugeControlCenter extends Component {
             }
         });
         onWillUnmount(() => {
+            document.removeEventListener("click", this._onDocumentClickBound);
             window.removeEventListener("mousemove", this.onResizeMoveBound);
             window.removeEventListener("mouseup", this.onResizeEndBound);
             if (this._dragOverRaf) {
@@ -183,11 +213,16 @@ export class RefugeControlCenter extends Component {
         const byRole = {
             guest: ["tables", "order"],
             client: ["tables", "order", "profile"],
-            employee: ["orders", "calendar", "team", "tables"],
-            admin: ["overview", "orders", "calendar", "team", "tables", "stock", "customers"],
+            employee: ["orders", "calendar", "team", "tables", "profile"],
+            admin: ["overview", "orders", "calendar", "team", "tables", "stock", "customers", "profile"],
         };
         const allowed = new Set(byRole[this.role] || byRole.guest);
         return this.tabs.filter((tab) => allowed.has(tab.id));
+    }
+
+    get navigationTabs() {
+        const hiddenFromNav = new Set(["profile"]);
+        return this.visibleTabs.filter((tab) => !hiddenFromNav.has(tab.id));
     }
 
     get activeTabLabel() {
@@ -197,6 +232,10 @@ export class RefugeControlCenter extends Component {
 
     get sessionProfile() {
         return this.state.payload?.session?.profile || null;
+    }
+
+    get staffProfile() {
+        return this.state.payload?.session?.staff_profile || null;
     }
 
     get profileOrders() {
@@ -219,12 +258,68 @@ export class RefugeControlCenter extends Component {
         return this.role === "admin";
     }
 
+    get isModalReadOnly() {
+        return Boolean(this.state.modal.readOnly);
+    }
+
     get currentEmployeeId() {
         return Number(this.state.payload?.session?.employee_id || 0);
     }
 
     get isEmployeeView() {
         return this.role === "employee" && this.currentEmployeeId > 0;
+    }
+
+    get currentEmployee() {
+        if (!this.currentEmployeeId) {
+            return null;
+        }
+        return (this.state.payload?.employees || []).find(
+            (employee) => Number(employee.id) === this.currentEmployeeId
+        );
+    }
+
+    get canEditStaffProfile() {
+        return this.isStaffRole && Boolean(this.staffProfile?.employee_id);
+    }
+
+    get showUserProfileMenu() {
+        return Boolean(this.staffProfile) || Boolean(this.sessionProfile);
+    }
+
+    get displayUserName() {
+        if (this.staffProfile && this.isStaffRole) {
+            const draft = this.state.staffProfile.draft;
+            const fullName = `${draft.first_name || ""} ${draft.last_name || ""}`.trim();
+            if (fullName) {
+                return fullName;
+            }
+        }
+        return this.state.payload?.session?.name || "Utilisateur";
+    }
+
+    get userInitials() {
+        const parts = this.displayUserName.trim().split(/\s+/).filter(Boolean);
+        if (!parts.length) {
+            return "?";
+        }
+        if (parts.length === 1) {
+            return parts[0].slice(0, 2).toUpperCase();
+        }
+        return `${parts[0][0] || ""}${parts[parts.length - 1][0] || ""}`.toUpperCase();
+    }
+
+    get roleLabel() {
+        if (this.role === "client") {
+            return "Client fidelite";
+        }
+        if (this.role === "employee") {
+            return "Employe";
+        }
+        if (this.role === "admin") {
+            return "Administrateur";
+        }
+        return "";
     }
 
     get isStaffRole() {
@@ -294,6 +389,31 @@ export class RefugeControlCenter extends Component {
             return products.filter((product) => product.low_stock);
         }
         return products.filter((product) => product.category === this.state.stockFilter);
+    }
+
+    get stockPageCount() {
+        const total = this.filteredProducts.length;
+        if (!total) {
+            return 1;
+        }
+        return Math.ceil(total / this.state.stockPageSize);
+    }
+
+    get paginatedProducts() {
+        const page = Math.min(Math.max(this.state.stockPage, 1), this.stockPageCount);
+        const start = (page - 1) * this.state.stockPageSize;
+        return this.filteredProducts.slice(start, start + this.state.stockPageSize);
+    }
+
+    get stockPaginationLabel() {
+        const total = this.filteredProducts.length;
+        if (!total) {
+            return "Aucun produit";
+        }
+        const page = Math.min(Math.max(this.state.stockPage, 1), this.stockPageCount);
+        const start = (page - 1) * this.state.stockPageSize + 1;
+        const end = Math.min(page * this.state.stockPageSize, total);
+        return `${start}–${end} sur ${total} produits`;
     }
 
     get filteredCustomers() {
@@ -439,6 +559,7 @@ export class RefugeControlCenter extends Component {
             if (!this.visibleTabs.some((tab) => tab.id === this.state.tab)) {
                 this.state.tab = this.visibleTabs[0]?.id || "tables";
             }
+            this.syncStaffProfileDraft();
         } catch (error) {
             console.error("Refuge app load failed:", error);
             this.state.loadError = "Impossible de charger l'application. Rechargez la page.";
@@ -460,14 +581,70 @@ export class RefugeControlCenter extends Component {
 
     selectTab(tabId) {
         this.state.tab = tabId;
+        this.state.userMenuOpen = false;
+    }
+
+    onDocumentClick(ev) {
+        if (!this.state.userMenuOpen) {
+            return;
+        }
+        if (!ev.target.closest(".rfcc-sidebar__user-wrap")) {
+            this.state.userMenuOpen = false;
+        }
+    }
+
+    toggleUserMenu() {
+        this.state.userMenuOpen = !this.state.userMenuOpen;
+    }
+
+    closeUserMenu() {
+        this.state.userMenuOpen = false;
+    }
+
+    goToUserProfile() {
+        this.closeUserMenu();
+        this.selectTab("profile");
     }
 
     setOrderFilter(filter) {
         this.state.orderFilter = filter;
     }
 
+    needsOrderLinesToggle(order) {
+        return (order.lines || []).length > ORDER_LINES_PREVIEW_COUNT;
+    }
+
+    isOrderLinesExpanded(orderId) {
+        return Boolean(this.state.expandedOrderLines[orderId]);
+    }
+
+    toggleOrderLines(orderId) {
+        this.state.expandedOrderLines[orderId] = !this.state.expandedOrderLines[orderId];
+    }
+
+    visibleOrderLines(order) {
+        const lines = order.lines || [];
+        if (!this.needsOrderLinesToggle(order) || this.isOrderLinesExpanded(order.id)) {
+            return lines;
+        }
+        return lines.slice(0, ORDER_LINES_PREVIEW_COUNT);
+    }
+
     setStockFilter(filter) {
         this.state.stockFilter = filter;
+        this.state.stockPage = 1;
+    }
+
+    setStockView(view) {
+        this.state.stockView = view;
+        if (view === "products") {
+            this.state.stockPage = 1;
+        }
+    }
+
+    setStockPage(page) {
+        const next = Math.min(Math.max(Number(page) || 1, 1), this.stockPageCount);
+        this.state.stockPage = next;
     }
 
     setCustomerFilter(filter) {
@@ -730,8 +907,18 @@ export class RefugeControlCenter extends Component {
         }
     }
 
+    openOdooBackend() {
+        this.closeUserMenu();
+        window.location.href = "/web";
+    }
+
     async logout() {
+        this.closeUserMenu();
         await this.rpc("/web/session/destroy");
+        if (this.isStaffRole) {
+            window.location.href = "/";
+            return;
+        }
         const url = new URL(window.location.origin + "/refuge/app");
         if (this.state.orderToken) {
             url.searchParams.set("table", this.state.orderToken);
@@ -777,6 +964,111 @@ export class RefugeControlCenter extends Component {
             await this.orm.create("refuge.employee.availability", [values]);
         }
         await this.loadApp(true);
+    }
+
+    syncStaffProfileDraft() {
+        const profile = this.staffProfile;
+        if (!profile) {
+            return;
+        }
+        this.state.staffProfile.draft = {
+            first_name: profile.first_name || "",
+            last_name: profile.last_name || "",
+            email: profile.email || "",
+            private_phone: profile.private_phone || "",
+            preferred_start: Number(profile.preferred_start ?? 10),
+            preferred_end: Number(profile.preferred_end ?? 18),
+            preferred_ends_next_day: Boolean(profile.preferred_ends_next_day),
+            current_password: "",
+            new_password: "",
+            new_password_confirm: "",
+        };
+        this.state.staffProfile.passwordFormOpen = false;
+    }
+
+    openPasswordForm() {
+        this.state.staffProfile.passwordFormOpen = true;
+        this.state.staffProfile.draft.current_password = "";
+        this.state.staffProfile.draft.new_password = "";
+        this.state.staffProfile.draft.new_password_confirm = "";
+    }
+
+    closePasswordForm() {
+        this.state.staffProfile.passwordFormOpen = false;
+        this.state.staffProfile.draft.current_password = "";
+        this.state.staffProfile.draft.new_password = "";
+        this.state.staffProfile.draft.new_password_confirm = "";
+    }
+
+    setStaffProfileField(field, value) {
+        if (field === "preferred_ends_next_day") {
+            this.state.staffProfile.draft[field] = Boolean(value);
+            return;
+        }
+        if (field === "preferred_start" || field === "preferred_end") {
+            this.state.staffProfile.draft[field] = Number(value);
+            return;
+        }
+        this.state.staffProfile.draft[field] = value;
+    }
+
+    async saveStaffProfile() {
+        if (!this.canEditStaffProfile || this.state.staffProfile.saving) {
+            return;
+        }
+        const draft = this.state.staffProfile.draft;
+        if (!draft.first_name?.trim() || !draft.last_name?.trim() || !draft.email?.trim()) {
+            this.addToast("Prenom, nom et email sont obligatoires.", "info");
+            return;
+        }
+        this.state.staffProfile.saving = true;
+        try {
+            await this.orm.call("refuge.app.service", "update_staff_profile", [], {
+                first_name: draft.first_name.trim(),
+                last_name: draft.last_name.trim(),
+                email: draft.email.trim(),
+                private_phone: draft.private_phone?.trim() || "",
+                preferred_start: draft.preferred_start,
+                preferred_end: draft.preferred_end,
+                preferred_ends_next_day: draft.preferred_ends_next_day,
+            });
+            await this.loadApp(true);
+            this.syncStaffProfileDraft();
+            this.addToast("Profil enregistre.", "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+        } finally {
+            this.state.staffProfile.saving = false;
+        }
+    }
+
+    async changeStaffPassword() {
+        if (!this.canEditStaffProfile || this.state.staffProfile.passwordSaving) {
+            return;
+        }
+        const draft = this.state.staffProfile.draft;
+        if (!draft.current_password || !draft.new_password || !draft.new_password_confirm) {
+            this.addToast("Remplissez tous les champs mot de passe.", "info");
+            return;
+        }
+        if (draft.new_password !== draft.new_password_confirm) {
+            this.addToast("Les nouveaux mots de passe ne correspondent pas.", "info");
+            return;
+        }
+        this.state.staffProfile.passwordSaving = true;
+        try {
+            await this.orm.call("refuge.app.service", "change_staff_password", [], {
+                current_password: draft.current_password,
+                new_password: draft.new_password,
+                new_password_confirm: draft.new_password_confirm,
+            });
+            this.closePasswordForm();
+            this.addToast("Mot de passe modifie.", "success");
+        } catch (error) {
+            this.addToast(this.extractOdooError(error), "info");
+        } finally {
+            this.state.staffProfile.passwordSaving = false;
+        }
     }
 
     async cycleAvailability(employee, weekday) {
@@ -1261,7 +1553,7 @@ export class RefugeControlCenter extends Component {
     }
 
     onEntryDragStart(ev, shift) {
-        if (this.state.resizePreview || this.resizeSession) {
+        if (!this.canEditCalendar || this.state.resizePreview || this.resizeSession) {
             ev.preventDefault();
             return;
         }
@@ -1462,7 +1754,8 @@ export class RefugeControlCenter extends Component {
         return `top:${this.state.dragPreview.top};height:${this.state.dragPreview.height};`;
     }
 
-    openModal(shift, draft) {
+    openModal(shift, draft, options = {}) {
+        const readOnly = options.readOnly ?? false;
         const baseDraft = draft || {
             employee_id: shift?.employee_id ? String(shift.employee_id) : "",
             role: shift?.role || "",
@@ -1475,6 +1768,7 @@ export class RefugeControlCenter extends Component {
         this._modalLegalHint = "";
         this.state.modal = {
             open: true,
+            readOnly,
             saving: false,
             entryId: shift?.id || null,
             draft: this.normalizeShiftDraft(baseDraft),
@@ -1483,14 +1777,17 @@ export class RefugeControlCenter extends Component {
     }
 
     onCalendarEntryClick(ev, shift) {
-        if (!this.canEditCalendar || this.state.isDragging || this.state.resizePreview || this.suppressEntryClick) {
+        if (this.state.isDragging || this.state.resizePreview || this.suppressEntryClick) {
+            return;
+        }
+        if (!this.canEditCalendar && !this.isStaffRole) {
             return;
         }
         if (ev.target.closest(".rfcc-calendar__resize")) {
             return;
         }
         ev.stopPropagation();
-        this.openModal(shift);
+        this.openModal(shift, null, { readOnly: !this.canEditCalendar });
     }
 
     closeModal() {
@@ -1540,7 +1837,7 @@ export class RefugeControlCenter extends Component {
     }
 
     async saveModal() {
-        if (this.state.modal.saving || !this.state.activeWeekId) {
+        if (this.isModalReadOnly || this.state.modal.saving || !this.state.activeWeekId) {
             return;
         }
         const draft = this.state.modal.draft;
@@ -1565,7 +1862,7 @@ export class RefugeControlCenter extends Component {
     }
 
     async deleteModal() {
-        if (!this.state.modal.entryId || this.state.modal.saving) {
+        if (this.isModalReadOnly || !this.state.modal.entryId || this.state.modal.saving) {
             return;
         }
         this.state.modal.saving = true;

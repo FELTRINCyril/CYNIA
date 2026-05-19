@@ -733,7 +733,182 @@ class RefugeSetupService(models.AbstractModel):
             config.write(values)
         else:
             config = self.env["pos.config"].sudo().create(values)
+        self._ensure_pos_payment_methods(config)
+        self._ensure_pos_restaurant_tables(config)
         return config
+
+    def _ensure_pos_payment_methods(self, config):
+        company = config.company_id or self.env.company
+        config = config.sudo()
+        if config.has_active_session:
+            return
+        if not config.journal_id:
+            config.generate_pos_journal(company)
+        config.setup_invoice_journal(company)
+        valid_methods = config.payment_method_ids.exists()
+        if not valid_methods:
+            config.with_context(bypass_payment_method_ids_forbidden_change=True).write(
+                {"payment_method_ids": [Command.clear()]}
+            )
+            config.assign_payment_journals(company)
+        if not config.payment_method_ids:
+            config.add_cash_payment_method()
+        if not config.payment_method_ids:
+            cash_journal = self.env["account.journal"].sudo().search(
+                [
+                    *self.env["account.journal"]._check_company_domain(company),
+                    ("type", "=", "cash"),
+                    ("code", "=", "RCSHRF"),
+                ],
+                limit=1,
+            )
+            if not cash_journal:
+                cash_journal = self.env["account.journal"].sudo().create(
+                    {
+                        "name": _("Caisse Refuge"),
+                        "code": "RCSHRF",
+                        "type": "cash",
+                        "company_id": company.id,
+                    }
+                )
+            cash_method = self.env["pos.payment.method"].sudo().search(
+                [
+                    ("company_id", "=", company.id),
+                    ("journal_id", "=", cash_journal.id),
+                    ("name", "=", _("Especes Refuge")),
+                ],
+                limit=1,
+            )
+            if not cash_method:
+                cash_method = self.env["pos.payment.method"].sudo().create(
+                    {
+                        "name": _("Especes Refuge"),
+                        "journal_id": cash_journal.id,
+                        "company_id": company.id,
+                    }
+                )
+            config.with_context(bypass_payment_method_ids_forbidden_change=True).write(
+                {"payment_method_ids": [Command.set(cash_method.ids)]}
+            )
+        if not config.payment_method_ids.filtered(lambda pm: not pm.is_cash_count):
+            bank_journal = self.env["account.journal"].sudo().search(
+                [
+                    *self.env["account.journal"]._check_company_domain(company),
+                    ("type", "=", "bank"),
+                ],
+                limit=1,
+            )
+            if not bank_journal:
+                bank_journal = self.env["account.journal"].sudo().create(
+                    {
+                        "name": _("Banque Refuge"),
+                        "code": "RBANK",
+                        "type": "bank",
+                        "company_id": company.id,
+                    }
+                )
+            card_method = self.env["pos.payment.method"].sudo().search(
+                [
+                    ("company_id", "=", company.id),
+                    ("journal_id", "=", bank_journal.id),
+                    ("name", "=", _("Carte / Banque")),
+                ],
+                limit=1,
+            )
+            if not card_method:
+                card_method = self.env["pos.payment.method"].sudo().create(
+                    {
+                        "name": _("Carte / Banque"),
+                        "journal_id": bank_journal.id,
+                        "company_id": company.id,
+                    }
+                )
+            config.payment_method_ids = [Command.link(card_method.id)]
+
+    def _ensure_pos_restaurant_tables(self, config):
+        """Synchronise les refuge.table vers restaurant.floor / restaurant.table du POS."""
+        if not config.module_pos_restaurant:
+            return
+        config = config.sudo()
+        session_open = config.has_active_session
+        floor_model = self.env["restaurant.floor"].sudo()
+        table_model = self.env["restaurant.table"].sudo()
+        refuge_tables = self.env["refuge.table"].sudo().search([], order="sequence, name")
+        if not refuge_tables:
+            return
+
+        floor = floor_model.search(
+            [
+                ("pos_config_ids", "in", config.id),
+                ("name", "=", "Refuge des Aventuriers"),
+            ],
+            limit=1,
+        )
+        if not floor:
+            floor = config.floor_ids.filtered(lambda item: item.active)[:1]
+        if not floor and not session_open:
+            floor = floor_model.create(
+                {
+                    "name": "Refuge des Aventuriers",
+                    "pos_config_ids": [Command.link(config.id)],
+                }
+            )
+        elif not floor:
+            return
+        elif not session_open:
+            floor.write(
+                {
+                    "name": "Refuge des Aventuriers",
+                    "active": True,
+                }
+            )
+            if config.id not in floor.pos_config_ids.ids:
+                floor.pos_config_ids = [Command.link(config.id)]
+        elif floor.name != "Refuge des Aventuriers":
+            floor.write({"name": "Refuge des Aventuriers"})
+
+        if not session_open and floor.id not in config.floor_ids.ids:
+            config.floor_ids = [Command.link(floor.id)]
+
+        cols = 4
+        spacing = 130
+        synced_ids = []
+        for index, refuge_table in enumerate(refuge_tables):
+            row, col = divmod(index, cols)
+            table_values = {
+                "name": refuge_table.name,
+                "floor_id": floor.id,
+                "seats": refuge_table.seats or 4,
+                "active": refuge_table.active,
+                "position_h": 90 + col * spacing,
+                "position_v": 90 + row * spacing,
+                "width": 90,
+                "height": 90,
+                "shape": "round" if (refuge_table.seats or 0) >= 6 else "square",
+            }
+            pos_table = refuge_table.restaurant_table_id
+            if pos_table and pos_table.floor_id == floor:
+                pos_table.write(table_values)
+            else:
+                pos_table = table_model.search(
+                    [("floor_id", "=", floor.id), ("name", "=", refuge_table.name)],
+                    limit=1,
+                )
+                if pos_table:
+                    pos_table.write(table_values)
+                else:
+                    pos_table = table_model.create(table_values)
+                refuge_table.restaurant_table_id = pos_table.id
+            synced_ids.append(pos_table.id)
+
+        orphans = table_model.search(
+            [
+                ("floor_id", "=", floor.id),
+                ("id", "not in", synced_ids),
+            ]
+        )
+        if orphans:
+            orphans.write({"active": False})
 
     def _ensure_demo_schedule(self):
         today = fields.Date.today()

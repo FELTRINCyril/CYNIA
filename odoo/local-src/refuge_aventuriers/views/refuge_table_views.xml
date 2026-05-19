@@ -31,6 +31,7 @@
                             <field name="token" readonly="1"/>
                             <field name="public_url" widget="url" readonly="1"/>
                             <field name="qr_code_url" widget="url" readonly="1"/>
+                            <field name="restaurant_table_id" readonly="1"/>
                         </group>
                     </group>
                     <field name="note"/>

@@ -1,0 +1,95 @@
+// Page de connexion d'accueil (bundle login)
+.refuge-standalone {
+    .rfcc-login-page {
+        align-items: center;
+        display: flex;
+        justify-content: center;
+        min-height: 100vh;
+        padding: 1.5rem;
+        position: relative;
+    }
+
+    .rfcc-login-page__bg {
+        background:
+            radial-gradient(ellipse 80% 60% at 20% 10%, rgba(37, 99, 235, 0.12), transparent 55%),
+            radial-gradient(ellipse 70% 50% at 90% 80%, rgba(31, 41, 55, 0.08), transparent 50%),
+            linear-gradient(165deg, #f4f5f7 0%, #e8eaef 100%);
+        inset: 0;
+        position: absolute;
+        z-index: 0;
+    }
+
+    .rfcc-login-card {
+        background: var(--rfcc-surface);
+        border: 1px solid var(--rfcc-border);
+        border-radius: var(--rfcc-radius);
+        box-shadow: var(--rfcc-shadow-md);
+        max-width: 420px;
+        padding: 2rem 1.75rem;
+        position: relative;
+        width: 100%;
+        z-index: 1;
+    }
+
+    .rfcc-login-card__brand {
+        align-items: center;
+        display: flex;
+        gap: 0.85rem;
+        margin-bottom: 1rem;
+
+        h1 {
+            color: var(--rfcc-ink);
+            font-size: 1.25rem;
+            font-weight: 600;
+            line-height: 1.25;
+            margin: 0.15rem 0 0;
+        }
+    }
+
+    .rfcc-login-card__logo {
+        align-items: center;
+        background: var(--rfcc-primary);
+        border-radius: var(--rfcc-radius-sm);
+        color: #fff;
+        display: flex;
+        flex-shrink: 0;
+        font-size: 0.875rem;
+        font-weight: 700;
+        height: 44px;
+        justify-content: center;
+        width: 44px;
+    }
+
+    .rfcc-login-card__eyebrow {
+        color: var(--rfcc-subtle);
+        font-size: 0.6875rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        margin: 0;
+        text-transform: uppercase;
+    }
+
+    .rfcc-login-card__lead {
+        color: var(--rfcc-muted);
+        font-size: 0.875rem;
+        line-height: 1.5;
+        margin: 0 0 1.25rem;
+    }
+
+    .rfcc-login-form__error {
+        background: var(--rfcc-danger-soft);
+        border: 1px solid #fecaca;
+        border-radius: var(--rfcc-radius-sm);
+        color: #b91c1c;
+        font-size: 0.8125rem;
+        margin: 0 0 0.75rem;
+        padding: 0.5rem 0.65rem;
+    }
+
+    .rfcc-login-card__foot {
+        border-top: 1px solid var(--rfcc-border);
+        margin-top: 1.25rem;
+        padding-top: 1rem;
+        text-align: center;
+    }
+}

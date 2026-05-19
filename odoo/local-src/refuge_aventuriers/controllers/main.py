@@ -15,6 +15,38 @@ _REFUGE_PUBLIC_METHODS = frozenset(
 
 
 class RefugeControllers(http.Controller):
+    def _is_refuge_user_connected(self):
+        user = request.env.user
+        return bool(user and not user._is_public())
+
+    def _render_login_page(self, debug=False):
+        try:
+            session_info = request.env["ir.http"].session_info()
+        except Exception:
+            session_info = {"uid": False}
+        response = request.render(
+            "refuge_aventuriers.refuge_login_index",
+            {
+                "session_info": session_info,
+                "login_number": 0,
+                "debug": debug,
+            },
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @http.route("/", type="http", auth="public", priority=100)
+    def refuge_home(self, debug=False, **kwargs):
+        if self._is_refuge_user_connected():
+            return request.redirect("/refuge/app")
+        return self._render_login_page(debug=debug)
+
+    @http.route("/refuge/login", type="http", auth="public")
+    def refuge_login(self, debug=False, **kwargs):
+        if self._is_refuge_user_connected():
+            return request.redirect("/refuge/app")
+        return self._render_login_page(debug=debug)
+
     @http.route("/refuge/app", type="http", auth="public")
     def refuge_app(self, debug=False, table=False, **kwargs):
         try:

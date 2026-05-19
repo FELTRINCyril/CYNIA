@@ -25,8 +25,16 @@ class HrEmployee(models.Model):
         compute="_compute_refuge_preferred_hours",
         store=True,
     )
+    refuge_first_name = fields.Char("Prenom")
+    refuge_last_name = fields.Char("Nom")
     refuge_email = fields.Char("Email professionnel")
     refuge_availability_ids = fields.One2many("refuge.employee.availability", "employee_id", string="Disponibilites")
+
+    def _refuge_full_name(self, first_name=None, last_name=None):
+        self.ensure_one()
+        first = (first_name if first_name is not None else self.refuge_first_name or "").strip()
+        last = (last_name if last_name is not None else self.refuge_last_name or "").strip()
+        return " ".join(part for part in (first, last) if part).strip()
 
     def _preferred_end_slot_hour(self):
         self.ensure_one()
@@ -78,6 +86,13 @@ class HrEmployee(models.Model):
             )
 
     def write(self, vals):
+        if ("refuge_first_name" in vals or "refuge_last_name" in vals) and len(self) == 1:
+            full_name = self._refuge_full_name(
+                vals.get("refuge_first_name"),
+                vals.get("refuge_last_name"),
+            )
+            if full_name:
+                vals = dict(vals, name=full_name)
         result = super().write(vals)
         if any(
             key in vals

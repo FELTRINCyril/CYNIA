@@ -4,7 +4,7 @@ from urllib.parse import quote
 from datetime import timedelta
 
 from odoo import _, api, fields, models
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessDenied, AccessError, UserError
 from odoo.tools import html2plaintext
 
 
@@ -32,8 +32,11 @@ class RefugeAppService(models.AbstractModel):
                 "orders": self._get_partner_order_history(partner),
             }
         employee = False
+        staff_profile = False
         if user and not user._is_public():
             employee = self.env["hr.employee"].sudo().search([("user_id", "=", user.id)], limit=1)
+            if role in ("employee", "admin"):
+                staff_profile = self._serialize_staff_profile(employee, user)
         return {
             "uid": user.id if user and not user._is_public() else False,
             "role": role,
@@ -41,6 +44,7 @@ class RefugeAppService(models.AbstractModel):
             "login": user.login if user and not user._is_public() else False,
             "employee_id": employee.id if employee else False,
             "profile": profile,
+            "staff_profile": staff_profile,
             "is_public": user._is_public() if user else True,
         }
 
@@ -445,13 +449,18 @@ class RefugeAppService(models.AbstractModel):
             raise AccessError(_("Acces reserve aux employes et administrateurs."))
 
     @api.model
+    def _check_planning_admin_role(self):
+        if self._get_app_role() != "admin":
+            raise AccessError(_("Seuls les administrateurs peuvent modifier le planning."))
+
+    @api.model
     def validate_shift(self, values, shift_id=False):
         self._check_staff_role()
         return self.env["refuge.schedule.shift"].validate_shift_planning(values, shift_id)
 
     @api.model
     def save_shift(self, values, shift_id=False):
-        self._check_staff_role()
+        self._check_planning_admin_role()
         validation = self.validate_shift(values, shift_id=shift_id)
         if not validation.get("ok"):
             raise UserError(validation.get("message") or _("Shift invalide."))
@@ -478,7 +487,7 @@ class RefugeAppService(models.AbstractModel):
 
     @api.model
     def delete_shift(self, shift_id):
-        self._check_staff_role()
+        self._check_planning_admin_role()
         shift = self.env["refuge.schedule.shift"].sudo().browse(shift_id).exists()
         if not shift:
             return False
@@ -488,8 +497,142 @@ class RefugeAppService(models.AbstractModel):
         return True
 
     @api.model
-    def generate_planning_week(self, week_start):
+    def _get_own_employee(self):
         self._check_staff_role()
+        employee = self.env["hr.employee"].sudo().search([("user_id", "=", self.env.user.id)], limit=1)
+        if not employee:
+            raise UserError(_("Aucun employe associe a ce compte utilisateur."))
+        return employee
+
+    @api.model
+    def _serialize_staff_profile(self, employee, user):
+        first_name = ""
+        last_name = ""
+        if employee:
+            first_name = (employee.refuge_first_name or "").strip()
+            last_name = (employee.refuge_last_name or "").strip()
+            if not first_name and not last_name and employee.name:
+                parts = employee.name.strip().split(None, 1)
+                first_name = parts[0] if parts else ""
+                last_name = parts[1] if len(parts) > 1 else ""
+        return {
+            "employee_id": employee.id if employee else False,
+            "first_name": first_name,
+            "last_name": last_name,
+            "email": (
+                (employee.refuge_email or employee.work_email or "")
+                if employee
+                else (user.email or user.login or "")
+            ),
+            "private_phone": (employee.private_phone or "") if employee else "",
+            "job_label": employee.job_id.name if employee and employee.job_id else "",
+            "preferred_start": float(employee.refuge_preferred_start) if employee else 10.0,
+            "preferred_end": float(employee.refuge_preferred_end) if employee else 18.0,
+            "preferred_ends_next_day": bool(employee.refuge_preferred_ends_next_day) if employee else False,
+            "preferred_hours": (employee.refuge_preferred_hours or "") if employee else "",
+        }
+
+    @api.model
+    def update_staff_profile(
+        self,
+        first_name,
+        last_name,
+        email,
+        private_phone=False,
+        preferred_start=10.0,
+        preferred_end=18.0,
+        preferred_ends_next_day=False,
+    ):
+        """Met a jour le profil de l'employe connecte (coordonnees + horaires preferes)."""
+        self._check_staff_role()
+        employee = self._get_own_employee()
+        user = self.env.user
+
+        first_name = (first_name or "").strip()
+        last_name = (last_name or "").strip()
+        email = (email or "").strip().lower()
+        private_phone = (private_phone or "").strip()
+
+        if not first_name or not last_name:
+            raise UserError(_("Prenom et nom sont obligatoires."))
+        if not email:
+            raise UserError(_("L'email est obligatoire."))
+
+        duplicate = self.env["res.users"].sudo().search(
+            [("login", "=", email), ("id", "!=", user.id)],
+            limit=1,
+        )
+        if duplicate:
+            raise UserError(_("Cet email est deja utilise par un autre compte."))
+
+        full_name = f"{first_name} {last_name}"
+        employee.write(
+            {
+                "refuge_first_name": first_name,
+                "refuge_last_name": last_name,
+                "name": full_name,
+                "refuge_email": email,
+                "work_email": email,
+                "private_phone": private_phone or False,
+                "refuge_preferred_start": float(preferred_start),
+                "refuge_preferred_end": float(preferred_end),
+                "refuge_preferred_ends_next_day": bool(preferred_ends_next_day),
+            }
+        )
+
+        user_vals = {"name": full_name, "email": email}
+        if user.login != email:
+            user_vals["login"] = email
+        user.sudo().write(user_vals)
+        return True
+
+    @api.model
+    def change_staff_password(self, current_password, new_password, new_password_confirm):
+        """Change le mot de passe de l'utilisateur connecte."""
+        self._check_staff_role()
+        if not current_password:
+            raise UserError(_("Indiquez votre mot de passe actuel."))
+        if not new_password:
+            raise UserError(_("Indiquez un nouveau mot de passe."))
+        if new_password != new_password_confirm:
+            raise UserError(_("Les nouveaux mots de passe ne correspondent pas."))
+        if len(new_password) < 8:
+            raise UserError(_("Le nouveau mot de passe doit contenir au moins 8 caracteres."))
+        try:
+            self.env["res.users"].change_password(current_password, new_password)
+        except AccessDenied:
+            raise UserError(_("Mot de passe actuel incorrect.")) from None
+        return True
+
+    @api.model
+    def update_employee_preferences(
+        self,
+        preferred_start,
+        preferred_end,
+        preferred_ends_next_day=False,
+        employee_id=False,
+    ):
+        """Compatibilite : delegue vers update_staff_profile pour l'utilisateur connecte."""
+        self._check_staff_role()
+        role = self._get_app_role()
+        session = self.get_session_context()
+        target_id = employee_id or session.get("employee_id")
+        if role == "employee" and int(target_id or 0) != int(session.get("employee_id") or 0):
+            raise AccessError(_("Vous ne pouvez modifier que vos propres horaires preferes."))
+        profile = self._serialize_staff_profile(self._get_own_employee(), self.env.user)
+        return self.update_staff_profile(
+            profile["first_name"],
+            profile["last_name"],
+            profile["email"],
+            profile["private_phone"],
+            preferred_start=preferred_start,
+            preferred_end=preferred_end,
+            preferred_ends_next_day=preferred_ends_next_day,
+        )
+
+    @api.model
+    def generate_planning_week(self, week_start):
+        self._check_planning_admin_role()
         week = self._ensure_week(self._normalize_week_start(week_start))
         week.action_generate_proposal()
         week.write({"customized": True})
@@ -497,14 +640,14 @@ class RefugeAppService(models.AbstractModel):
 
     @api.model
     def validate_planning_week(self, week_start):
-        self._check_staff_role()
+        self._check_planning_admin_role()
         week = self._ensure_week(self._normalize_week_start(week_start))
         week.action_validate()
         return True
 
     @api.model
     def apply_template_to_week(self, week_start):
-        self._check_staff_role()
+        self._check_planning_admin_role()
         week = self._ensure_week(self._normalize_week_start(week_start))
         if week._is_past_week():
             raise UserError(_("Impossible d'appliquer le modele sur une semaine passee."))
@@ -515,7 +658,7 @@ class RefugeAppService(models.AbstractModel):
     @api.model
     def save_week_as_default_template(self, week_start):
         """Enregistre le planning de la semaine comme emploi du temps type."""
-        self._check_staff_role()
+        self._check_planning_admin_role()
         week = self._ensure_week(self._normalize_week_start(week_start))
         if not week.shift_ids:
             raise UserError(_("Cette semaine ne contient aucun creneau a enregistrer comme modele."))
@@ -607,10 +750,16 @@ class RefugeAppService(models.AbstractModel):
         return {
             "id": employee.id,
             "name": employee.name,
+            "first_name": (employee.refuge_first_name or "").strip(),
+            "last_name": (employee.refuge_last_name or "").strip(),
             "job_label": employee.job_id.name or "",
             "weekly_hours": employee.refuge_weekly_hours,
             "preferred_hours": employee.refuge_preferred_hours or "",
+            "preferred_start": employee.refuge_preferred_start,
+            "preferred_end": employee.refuge_preferred_end,
+            "preferred_ends_next_day": bool(employee.refuge_preferred_ends_next_day),
             "email": employee.refuge_email or employee.work_email or "",
+            "private_phone": employee.private_phone or "",
             "shift_hours": employee_shift_hours.get(employee.id, 0.0),
             "shift_count": employee_shift_count.get(employee.id, 0),
             "availability_map": availability_map,
