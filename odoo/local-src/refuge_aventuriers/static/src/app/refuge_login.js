@@ -7,6 +7,7 @@ import { refugeApiCall } from "./refuge_api";
 
 export class RefugeLoginPage extends Component {
     static template = "refuge_aventuriers.RefugeLoginPage";
+    static props = {};
 
     setup() {
         this.rpc = useService("rpc");

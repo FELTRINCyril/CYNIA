@@ -17,6 +17,9 @@ from .refuge_reference_data import (
 
 _logger = logging.getLogger(__name__)
 
+# Jus extractible d'un citron vert (stock ingredient en « piece ») — conversion recettes « X cl Citron vert ».
+REFUGE_CITRON_VERT_CL_PER_PIECE = 20.0
+
 
 class RefugeSetupService(models.AbstractModel):
     _name = "refuge.setup.service"
@@ -132,6 +135,91 @@ class RefugeSetupService(models.AbstractModel):
         self._ensure_admin_refuge_access()
         self.env.company.sudo().generate_schedule_template_from_preferences()
         return pos_config
+
+    def _workbook_client_emails(self, workbook):
+        """Emails clients attendus (feuille Clients), en minuscule."""
+        rows = workbook["Clients"]
+        header = rows[0]
+        emails = set()
+        for row in rows[1:]:
+            values = dict(zip(header, row))
+            if not self._is_data_row(values, ["Nom", "Prénom", "Email"]):
+                continue
+            em = (values.get("Email") or "").strip().lower()
+            if em:
+                emails.add(em)
+        return emails
+
+    def purge_refuge_demonstration_data(self):
+        """Supprime les donnees de demonstration [DEMO] (clients, commandes POS brouillon, RFQ)."""
+        Partner = self.env["res.partner"].sudo()
+        demo_clients = Partner.search(
+            [
+                ("refuge_partner_type", "=", "client"),
+                "|",
+                ("comment", "ilike", "[DEMO]"),
+                ("name", "ilike", "[DEMO]"),
+            ]
+        )
+        demo_clients.filtered(lambda p: not p.user_ids).unlink()
+
+        Pos = self.env["pos.order"].sudo()
+        demo_pos = Pos.search([("note", "ilike", "[DEMO]")])
+        for order in demo_pos:
+            if order.state in ("draft", "cancel"):
+                order.unlink()
+
+        Purchase = self.env["purchase.order"].sudo()
+        demo_po = Purchase.search([("notes", "ilike", "[DEMO]")])
+        for po in demo_po:
+            if po.state == "draft":
+                po.unlink()
+            elif po.state == "cancel":
+                po.unlink()
+            else:
+                po.button_cancel()
+
+        configs = self.env["pos.config"].sudo().search([("name", "ilike", "Refuge")])
+        for cfg in configs:
+            header = (cfg.receipt_header or "").lower()
+            footer = (cfg.receipt_footer or "").lower()
+            if "localhost" in header or "localhost" in footer:
+                cfg.write({"receipt_header": False, "receipt_footer": False})
+
+    def remove_refuge_clients_not_in_workbook(self, workbook):
+        """Retire les partenaires clientele Refuge dont l'email n'est pas dans l'Excel (perimetre SAE)."""
+        allowed = self._workbook_client_emails(workbook)
+        Partner = self.env["res.partner"].sudo()
+        candidates = Partner.search(
+            [
+                ("refuge_partner_type", "=", "client"),
+                ("user_ids", "=", False),
+            ]
+        )
+        Pos = self.env["pos.order"].sudo()
+        to_remove = self.env["res.partner"]
+        for partner in candidates:
+            email = (partner.email or "").strip().lower()
+            if email in allowed:
+                continue
+            if Pos.search_count([("partner_id", "=", partner.id)]):
+                continue
+            to_remove |= partner
+        to_remove.unlink()
+
+    def run_sae_data_master_reset(self):
+        """Remet les donnees alignees sur le fichier Excel + SAE : purge demo, clients hors jeu, reimport."""
+        module_xlsx = Path(__file__).resolve().parent.parent / "data" / "Refuge des Aventuriers - Donnees.xlsx"
+        fallback_xlsx = Path(__file__).resolve().parents[2] / "Refuge des Aventuriers - Donnees.xlsx"
+        if not module_xlsx.exists() and not fallback_xlsx.exists():
+            raise ValueError(
+                "Fichier Excel introuvable (refuge_aventuriers/data/ ou odoo/local-src/). "
+                "Restaurez « Refuge des Aventuriers - Donnees.xlsx » avant le reset."
+            )
+        workbook = self._load_workbook_data()
+        self.purge_refuge_demonstration_data()
+        self.remove_refuge_clients_not_in_workbook(workbook)
+        return self.run_sae_compliance_refresh()
 
     def _load_workbook_data(self):
         module_data = Path(__file__).resolve().parent.parent / "data" / "Refuge des Aventuriers - Donnees.xlsx"
@@ -440,6 +528,15 @@ class RefugeSetupService(models.AbstractModel):
             if not self._is_data_row(values, ["Nom", "Prénom", "Email"]):
                 continue
             partner = self.env["res.partner"].sudo().search([("email", "=", values["Email"])], limit=1)
+            first_visit = self._to_date(values["Date 1ère visite"])
+            loyalty_points = int(self._to_float(values.get("Points fidélité")) or 0)
+            # Ne pas utiliser la 1ère visite comme « dernière activité fidélité » : avec l’expiration
+            # à 6 mois, tout import avec dates 2023/2024 remettait les points à 0 au premier affichage.
+            loyalty_last = (
+                fields.Date.today()
+                if loyalty_points
+                else (first_visit or False)
+            )
             partner_values = {
                 "name": f"{values['Prénom']} {values['Nom']}",
                 "email": values["Email"],
@@ -447,11 +544,11 @@ class RefugeSetupService(models.AbstractModel):
                 "customer_rank": 1,
                 "company_type": "person",
                 "refuge_partner_type": "client",
-                "refuge_first_visit_date": self._to_date(values["Date 1ère visite"]),
+                "refuge_first_visit_date": first_visit,
                 "refuge_birthdate": self._to_date(values["Date de naissance"]),
-                "refuge_loyalty_points": int(self._to_float(values["Points fidélité"]) or 0),
+                "refuge_loyalty_points": loyalty_points,
                 "refuge_total_spent": self._to_float(values["Montant total dépensé (€)"]) or 0.0,
-                "refuge_loyalty_last_activity": self._to_date(values["Date 1ère visite"]),
+                "refuge_loyalty_last_activity": loyalty_last,
                 "comment": values["Notes"] or False,
             }
             if partner:
@@ -623,7 +720,7 @@ class RefugeSetupService(models.AbstractModel):
                 "work_email": values["Email professionnel"],
                 "refuge_hire_date": self._to_date(values.get("Date d'embauche")) or False,
                 "refuge_contract_type": values["Type de contrat"],
-                "refuge_weekly_hours": self._to_float(values["Heures / semaine"]) or 20.0,
+                "refuge_weekly_hours": self._to_float(values["Heures / semaine"]) or 24.0,
                 "refuge_preferred_start": pref_start,
                 "refuge_preferred_end": pref_end_clock,
                 "refuge_preferred_ends_next_day": pref_ends_next_day,
@@ -1402,8 +1499,13 @@ class RefugeSetupService(models.AbstractModel):
             if not match:
                 continue
             qty = self._parse_fraction(match.group("qty"))
+            unit = (match.group("unit") or "").strip().lower()
             ingredient_label = match.group("name").strip()
             if "citron vert" in lowered:
+                # Excel : « 2 cl Citron vert » = volume de jus, pas 2 citrons entiers.
+                # « 1/2 Citron vert » (sans cl) = demi-fruit, qty deja en nombre de pieces.
+                if unit == "cl":
+                    qty = qty / REFUGE_CITRON_VERT_CL_PER_PIECE
                 components.append((products["Citron vert (la pièce)"], qty))
                 continue
             if "tequila" in lowered:

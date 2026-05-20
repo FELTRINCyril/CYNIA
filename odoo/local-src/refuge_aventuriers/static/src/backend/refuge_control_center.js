@@ -6,6 +6,7 @@ import { session } from "@web/session";
 import { Component, onMounted, onWillStart, onWillUnmount, useState } from "@odoo/owl";
 import { RefugeOrderPanel } from "../app/refuge_order";
 import { refugeApiCall } from "../app/refuge_api";
+import { generateRefugePlanningVariants } from "./planning_generator";
 
 function mondayOf(date) {
     const d = new Date(date);
@@ -65,6 +66,8 @@ const CALENDAR_PX_PER_HOUR = 40;
 export class RefugeControlCenter extends Component {
     static template = "refuge_aventuriers.RefugeControlCenter";
     static components = { RefugeOrderPanel };
+    /** Evite l'avertissement Owl en dev lorsque warnIfNoStaticProps est active dans main.js */
+    static props = {};
     orderLinesPreviewCount = ORDER_LINES_PREVIEW_COUNT;
 
     setup() {
@@ -138,6 +141,7 @@ export class RefugeControlCenter extends Component {
             calendarMenuOpen: false,
         });
         this.resizeSession = null;
+        this.shiftInteracting = null;
         this.suppressEntryClick = false;
         this.skipNextColumnClick = false;
         this._dragOverRaf = null;
@@ -160,8 +164,9 @@ export class RefugeControlCenter extends Component {
         });
         onWillUnmount(() => {
             document.removeEventListener("click", this._onDocumentClickBound);
-            window.removeEventListener("mousemove", this.onResizeMoveBound);
-            window.removeEventListener("mouseup", this.onResizeEndBound);
+            window.removeEventListener("pointermove", this.onResizeMoveBound);
+            window.removeEventListener("pointerup", this.onResizeEndBound);
+            window.removeEventListener("pointercancel", this.onResizeEndBound);
             if (this._dragOverRaf) {
                 cancelAnimationFrame(this._dragOverRaf);
             }
@@ -738,14 +743,16 @@ export class RefugeControlCenter extends Component {
     }
 
     get calendarPlanningActions() {
-        return [
+        const actions = [
             {
                 id: "generate",
                 label: "Generer",
                 description:
-                    "Lance l'algorithme : propose des creneaux selon disponibilites, preferences et contraintes legales (20 h/sem., 10 h/jour, 11 h de repos).",
+                    "Tire aleatoirement plusieurs plannings valides (disponibilites, preferences, 24 h/sem., 10 h/jour, 11 h de repos). Recliquer pour un nouveau lot.",
                 tone: "ghost",
             },
+        ];
+        actions.push(
             {
                 id: "template",
                 label: "Reprendre le modele",
@@ -759,8 +766,13 @@ export class RefugeControlCenter extends Component {
                 description:
                     "Passe la semaine en etat valide (planning fige cote metier, sans modifier les horaires).",
                 tone: "success",
-            },
-        ];
+            }
+        );
+        return actions;
+    }
+
+    get plannableEmployees() {
+        return this.state.payload?.employees || [];
     }
 
     toggleCalendarMenu() {
@@ -781,36 +793,71 @@ export class RefugeControlCenter extends Component {
         this.state.calendarMenuOpen = false;
     }
 
+    buildPlanningWeekDates() {
+        const dates = {};
+        for (const day of this.planningWeekDays) {
+            dates[day.weekday] = day.date;
+        }
+        return dates;
+    }
+
     async generatePlanningWeek() {
         try {
-            await this.orm.call("refuge.app.service", "generate_planning_week", [this.state.calendarWeekStart]);
+            const employees = this.plannableEmployees;
+            const slots = this.state.payload?.opening_slots || [];
+            if (!employees.length || !slots.length) {
+                this.addToast("Employes ou creneaux d'ouverture manquants.", "info");
+                return;
+            }
+            const variants = generateRefugePlanningVariants(
+                employees,
+                slots,
+                this.buildPlanningWeekDates(),
+                12
+            );
+            if (!variants.length) {
+                this.addToast(
+                    "Aucun planning complet possible : verifiez les disponibilites (O/X/~), les 24 h/sem. et le repos de 11 h entre shifts.",
+                    "danger"
+                );
+                return;
+            }
+            const result = await refugeApiCall("apply_client_generated_planning", [
+                this.state.calendarWeekStart,
+                variants,
+            ]);
             this.closeCalendarMenu();
             await this.loadApp(true);
-            this.addToast("Planning genere automatiquement.", "success");
+            const uncovered = Number(result?.uncovered_hours || 0);
+            let message = "Planning genere. Recliquez sur Generer pour un autre tirage.";
+            if (uncovered > 0.01) {
+                message += ` ${uncovered.toFixed(1)} h non couvertes.`;
+            }
+            this.addToast(message, uncovered > 0 ? "info" : "success");
         } catch (error) {
-            this.addToast(this.extractOdooError(error), "info");
+            this.addToast(this.extractOdooError(error), "danger");
         }
     }
 
     async validatePlanningWeek() {
         try {
-            await this.orm.call("refuge.app.service", "validate_planning_week", [this.state.calendarWeekStart]);
+            await refugeApiCall("validate_planning_week", [this.state.calendarWeekStart]);
             this.closeCalendarMenu();
             await this.loadApp(true);
             this.addToast("Semaine validee.", "success");
         } catch (error) {
-            this.addToast(this.extractOdooError(error), "info");
+            this.addToast(this.extractOdooError(error), "danger");
         }
     }
 
     async applyTemplateToWeek() {
         try {
-            await this.orm.call("refuge.app.service", "apply_template_to_week", [this.state.calendarWeekStart]);
+            await refugeApiCall("apply_template_to_week", [this.state.calendarWeekStart]);
             this.closeCalendarMenu();
             await this.loadApp(true);
             this.addToast("Modele hebdomadaire reapplique.", "success");
         } catch (error) {
-            this.addToast(this.extractOdooError(error), "info");
+            this.addToast(this.extractOdooError(error), "danger");
         }
     }
 
@@ -832,9 +879,7 @@ export class RefugeControlCenter extends Component {
             return;
         }
         try {
-            await this.orm.call("refuge.app.service", "save_week_as_default_template", [
-                this.state.calendarWeekStart,
-            ]);
+            await refugeApiCall("save_week_as_default_template", [this.state.calendarWeekStart]);
             this.closeCalendarMenu();
             await this.loadApp(true);
             this.addToast("Planning enregistre comme modele par defaut.", "success");
@@ -1143,7 +1188,7 @@ export class RefugeControlCenter extends Component {
     }
 
     suggestNextShiftDraft() {
-        const employee = this.state.payload.employees?.[0];
+        const employee = this.plannableEmployees[0];
         if (!employee) {
             return null;
         }
@@ -1512,7 +1557,7 @@ export class RefugeControlCenter extends Component {
     }
 
     dayAvailabilityLabel(day) {
-        const unavailable = (this.state.payload.employees || []).filter((employee) => {
+        const unavailable = this.plannableEmployees.filter((employee) => {
             const info = this.getAvailability(employee, day.weekday);
             return info?.availability === "unavailable";
         });
@@ -1525,23 +1570,57 @@ export class RefugeControlCenter extends Component {
         return `${unavailable.length} employes indisponibles`;
     }
 
-    isSlotCoveredByBarman(date, slot) {
+    findOpeningSlotCovering(weekday, startHour, endHour) {
+        let best = null;
+        let bestOverlap = 0;
+        for (const slot of this.slotsForWeekday(weekday)) {
+            const overlap =
+                Math.min(Number(endHour), Number(slot.end_hour)) -
+                Math.max(Number(startHour), Number(slot.start_hour));
+            if (overlap > bestOverlap) {
+                bestOverlap = overlap;
+                best = slot;
+            }
+        }
+        return bestOverlap >= 0.5 ? best : null;
+    }
+
+    snapShiftToOpening(day, startHour, endHour) {
+        const slot = this.findOpeningSlotCovering(day.weekday, startHour, endHour);
+        if (slot) {
+            return {
+                start_hour: Number(slot.start_hour),
+                end_hour: Number(slot.end_hour),
+            };
+        }
+        return { start_hour: startHour, end_hour: endHour };
+    }
+
+    clampEndToOpeningSlot(weekday, startHour, proposedEnd) {
+        const slot = this.findOpeningSlotCovering(weekday, startHour, proposedEnd);
+        if (!slot) {
+            return proposedEnd;
+        }
+        return Math.max(Number(startHour) + 0.5, Math.min(Number(proposedEnd), Number(slot.end_hour)));
+    }
+
+    isSlotCovered(date, slot) {
         return this.shiftsForDay(date).some(
             (shift) =>
-                shift.start_hour <= slot.start_hour &&
-                shift.end_hour >= slot.end_hour &&
-                (shift.role || "").toLowerCase().includes("barman")
+                Math.abs(Number(shift.start_hour) - Number(slot.start_hour)) < 0.01 &&
+                Math.abs(Number(shift.end_hour) - Number(slot.end_hour)) < 0.01
         );
     }
 
     uncoveredSlotsForDay(day) {
-        return this.slotsForWeekday(day.weekday).filter((slot) => !this.isSlotCoveredByBarman(day.date, slot));
+        return this.slotsForWeekday(day.weekday).filter((slot) => !this.isSlotCovered(day.date, slot));
     }
 
     async addShiftOnSlot(date, slot) {
-        const employee = (this.state.payload.employees || []).find((entry) =>
-            (entry.job_label || "").toLowerCase().includes("barman")
-        ) || this.state.payload.employees[0];
+        const employee =
+            this.plannableEmployees.find((entry) =>
+                (entry.job_label || "").toLowerCase().includes("barman")
+            ) || this.plannableEmployees[0];
         if (!employee || !this.state.activeWeekId) {
             return;
         }
@@ -1571,9 +1650,10 @@ export class RefugeControlCenter extends Component {
         const relativeY = Math.max(0, Math.min(ev.clientY - slotContainer.top, slotContainer.height));
         const startHour = this.hourFromPointerY(relativeY, slotContainer.height);
         const endHour = Math.min(startHour + 1, this.calendarEndHour());
-        const employee = (this.state.payload.employees || []).find((entry) =>
-            (entry.job_label || "").toLowerCase().includes("barman")
-        ) || this.state.payload.employees[0];
+        const employee =
+            this.plannableEmployees.find((entry) =>
+                (entry.job_label || "").toLowerCase().includes("barman")
+            ) || this.plannableEmployees[0];
         if (!employee) {
             return;
         }
@@ -1678,7 +1758,10 @@ export class RefugeControlCenter extends Component {
         }
         let startHour = CALENDAR_START_HOUR + topPx / CALENDAR_PX_PER_HOUR;
         startHour = Math.max(CALENDAR_START_HOUR, Math.min(startHour, this.calendarEndHour() - duration));
-        const endHour = startHour + duration;
+        let endHour = startHour + duration;
+        const snapped = this.snapShiftToOpening(day, startHour, endHour);
+        startHour = snapped.start_hour;
+        endHour = snapped.end_hour;
         const nextValues = {
             date: day.date,
             start_hour: startHour,
@@ -1709,24 +1792,26 @@ export class RefugeControlCenter extends Component {
     onResizeStart(ev, shift) {
         ev.preventDefault();
         ev.stopPropagation();
-        if (!shift?.id) {
+        if (!this.canEditCalendar || !shift?.id) {
             return;
         }
-        this.suppressEntryClick = false;
+        this.suppressEntryClick = true;
+        this.shiftInteracting = Number(shift.id);
         this.resizeMoved = false;
         this.resizeSession = {
             shiftId: Number(shift.id),
             startY: ev.clientY,
             startHour: Number(shift.start_hour),
             initialEndHour: Number(shift.end_hour),
-            date: shift.date,
+            weekday: this.getPlanningDay(shift.date)?.weekday ?? 0,
         };
         this.state.resizePreview = {
             shiftId: Number(shift.id),
             endHour: Number(shift.end_hour),
         };
-        window.addEventListener("mousemove", this.onResizeMoveBound);
-        window.addEventListener("mouseup", this.onResizeEndBound);
+        window.addEventListener("pointermove", this.onResizeMoveBound);
+        window.addEventListener("pointerup", this.onResizeEndBound);
+        window.addEventListener("pointercancel", this.onResizeEndBound);
     }
 
     onResizeMove(ev) {
@@ -1739,6 +1824,11 @@ export class RefugeControlCenter extends Component {
         }
         const deltaHours = Math.round((deltaY / CALENDAR_PX_PER_HOUR) * 2) / 2;
         let newEnd = this.resizeSession.initialEndHour + deltaHours;
+        newEnd = this.clampEndToOpeningSlot(
+            this.resizeSession.weekday,
+            this.resizeSession.startHour,
+            newEnd
+        );
         newEnd = Math.max(this.resizeSession.startHour + 0.5, Math.min(newEnd, this.calendarEndHour()));
         this.state.resizePreview = {
             shiftId: this.resizeSession.shiftId,
@@ -1747,10 +1837,13 @@ export class RefugeControlCenter extends Component {
     }
 
     async onResizeEnd() {
-        window.removeEventListener("mousemove", this.onResizeMoveBound);
-        window.removeEventListener("mouseup", this.onResizeEndBound);
+        window.removeEventListener("pointermove", this.onResizeMoveBound);
+        window.removeEventListener("pointerup", this.onResizeEndBound);
+        window.removeEventListener("pointercancel", this.onResizeEndBound);
         if (!this.resizeSession) {
             this.state.resizePreview = null;
+            this.shiftInteracting = null;
+            this.suppressEntryClick = false;
             return;
         }
         const shiftId = this.resizeSession.shiftId;
@@ -1763,18 +1856,25 @@ export class RefugeControlCenter extends Component {
         const moved = this.resizeMoved;
         this.resizeSession = null;
         this.state.resizePreview = null;
-        if (moved) {
-            this.suppressEntryClick = true;
-            setTimeout(() => {
+        const releaseInteraction = () => {
+            this.shiftInteracting = null;
+            if (moved) {
+                this.suppressEntryClick = true;
+                setTimeout(() => {
+                    this.suppressEntryClick = false;
+                }, 400);
+            } else {
                 this.suppressEntryClick = false;
-            }, 200);
-        }
+            }
+        };
         if (!changed) {
+            releaseInteraction();
             return;
         }
         const values = this.buildShiftValues({ ...shift, end_hour: Number(nextEnd) });
         if (!(await this.checkShiftLegal(values, shiftId))) {
             await this.loadApp(true);
+            releaseInteraction();
             return;
         }
         try {
@@ -1783,6 +1883,8 @@ export class RefugeControlCenter extends Component {
         } catch (error) {
             this.addToast(this.extractOdooError(error), "info");
             await this.loadApp(true);
+        } finally {
+            releaseInteraction();
         }
     }
 
@@ -1816,7 +1918,13 @@ export class RefugeControlCenter extends Component {
     }
 
     onCalendarEntryClick(ev, shift) {
-        if (this.state.isDragging || this.state.resizePreview || this.suppressEntryClick) {
+        if (
+            this.state.isDragging ||
+            this.state.resizePreview ||
+            this.resizeSession ||
+            this.suppressEntryClick ||
+            this.shiftInteracting
+        ) {
             return;
         }
         if (!this.canEditCalendar && !this.isStaffRole) {

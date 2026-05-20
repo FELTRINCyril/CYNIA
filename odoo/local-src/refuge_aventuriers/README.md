@@ -33,4 +33,4 @@ Addon Odoo 17 pour la SAE "Le Refuge des Aventuriers".
 
 - Les cocktails consomment les ingredients en fractions d'unites de stock.
 - Le planning signale explicitement quand toutes les contraintes ne peuvent pas etre satisfaites.
-- Avec 4 employes a 20 h/semaine et une ouverture de 90 h/semaine, la couverture integrale est impossible sans heures supplementaires.
+- Avec 4 employes a 24 h/semaine et une ouverture de 90 h/semaine (plus renforts soir), la couverture integrale peut rester impossible ; voir `PLANNING_ALGORITHM.md`.

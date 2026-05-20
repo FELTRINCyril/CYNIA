@@ -77,7 +77,7 @@ Donnees : `data/Refuge des Aventuriers - Donnees.xlsx`
 | Validation / edition | Calendrier OWL admin | OK |
 | Max 10h/jour | Contraintes shift | OK |
 | Repos 11h | Contraintes shift | OK |
-| 20h/semaine | `refuge_weekly_hours` | OK |
+| 24h/semaine | `refuge_weekly_hours` | OK |
 | Ferme lundi | `refuge.company.opening.day` | OK |
 | 1 barman par creneau | `_check_barman_presence_per_slot` | OK |
 | Algorithme documente | `PLANNING_ALGORITHM.md` | OK |
@@ -109,8 +109,12 @@ Donnees : `data/Refuge des Aventuriers - Donnees.xlsx`
 # Mise a jour module + conformite SAE
 docker compose exec odoo odoo -d odoodb3 -u refuge_aventuriers --stop-after-init --workers=0 --http-port=8079 && docker compose restart odoo
 
-# Re-import complet (shell Odoo)
+# Re-import complet (shell Odoo), sans purger les demos
 env['refuge.setup.service'].run_sae_compliance_refresh()
+
+# Reset « strict » SAE + Excel : purge [DEMO], clients hors feuille Clients, puis reimport complet
+# Voir aussi docs/ANALYSE_DONNEES_SAE6.md
+env['refuge.setup.service'].run_sae_data_master_reset()
 ```
 
 ## 6. Verification manuelle recommandee

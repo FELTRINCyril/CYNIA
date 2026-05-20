@@ -29,7 +29,7 @@ Projet SAE 6.Integ.01 (BUT Informatique) : migration ERP vers Odoo 17 et develop
 
 - Module metier principal: `odoo/local-src/refuge_aventuriers`
 - Configuration Docker: `docker-compose.yml`
-- Documentation additionnelle: `docs/PROJECT_SAE6.md`, `docs/COLLABORATEUR_SETUP.md`
+- Documentation additionnelle: `docs/PROJECT_SAE6.md`, `docs/COLLABORATEUR_SETUP.md`, **`docs/ANALYSE_DONNEES_SAE6.md`** (checklist complète PDF + Excel et commande de reset données)
 - Livrables documentation:
   - `AI_LOG.md`
   - `docs/OWL_ARCHITECTURE.md`

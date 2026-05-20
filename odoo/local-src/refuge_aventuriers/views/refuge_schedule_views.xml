@@ -20,6 +20,7 @@
             <form>
                 <header>
                     <button name="action_generate_proposal" type="object" string="Generer" class="btn-primary"/>
+                    <button name="action_cycle_proposal" type="object" string="Proposition suivante" invisible="proposal_count &lt;= 1"/>
                     <button name="action_validate" type="object" string="Valider" class="btn-success" invisible="state == 'validated'"/>
                     <button name="action_reset_draft" type="object" string="Reinitialiser"/>
                     <button name="action_open_week_calendar" type="object" string="Ouvrir calendrier" class="btn-secondary"/>
@@ -33,6 +34,8 @@
                         </group>
                         <group>
                             <field name="uncovered_hours" readonly="1"/>
+                            <field name="proposal_count" readonly="1"/>
+                            <field name="proposal_index" readonly="1"/>
                         </group>
                     </group>
                     <field name="warning_text" nolabel="1" readonly="1" widget="text"/>

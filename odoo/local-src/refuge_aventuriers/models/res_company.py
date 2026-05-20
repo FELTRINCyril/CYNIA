@@ -2,7 +2,8 @@ from datetime import date, timedelta
 
 from odoo import _, api, fields, models
 
-from .refuge_reference_data import REFUGE_DEFAULT_TEMPLATE_SHIFTS
+from .refuge_reference_data import REFUGE_DEFAULT_TEMPLATE_SHIFTS, REFUGE_OPTIMAL_WEEK_SHIFTS
+from .refuge_schedule import REFUGE_DEFAULT_WEEKLY_HOURS
 
 TEMPLATE_REFERENCE_MONDAY = date(2024, 1, 1)
 
@@ -53,7 +54,7 @@ class ResCompany(models.Model):
         )
         planned_hours[employee.id] += duration
         day_hours[(employee.id, shift_date)] = day_hours.get((employee.id, shift_date), 0.0) + duration
-        last_shift_end[employee.id] = Week._to_absolute_hours(weekday, slot["end"])
+        last_shift_end[employee.id] = Week._to_absolute_hours(weekday, slot["end"])  # noqa: SLF001
 
     def _is_barman_employee(self, employee):
         return "barman" in (employee.job_id.name or "").lower()
@@ -62,13 +63,13 @@ class ResCompany(models.Model):
         self, employee, weekday, slot, planned_hours, day_hours, last_shift_end, Week, shift_date
     ):
         duration = slot["end"] - slot["start"]
-        weekly_cap = employee.refuge_weekly_hours or 20.0
+        weekly_cap = employee.refuge_weekly_hours or REFUGE_DEFAULT_WEEKLY_HOURS
         if planned_hours[employee.id] + duration > weekly_cap + 0.001:
             return False
         if day_hours.get((employee.id, shift_date), 0.0) + duration > 10.0 + 0.001:
             return False
         previous_end = last_shift_end.get(employee.id)
-        absolute_start = Week._to_absolute_hours(weekday, slot["start"])
+        absolute_start = Week._to_absolute_hours(weekday, slot["start"])  # noqa: SLF001
         if previous_end is not None and absolute_start - previous_end < 11.0:
             return False
         availability = self.env["refuge.employee.availability"].search(
@@ -135,48 +136,17 @@ class ResCompany(models.Model):
 
         return covered_slots
 
-    def _pick_template_employee(
-        self,
-        planner,
-        employees,
-        weekday,
-        slot,
-        planned_hours,
-        day_hours,
-        last_shift_end,
-        shift_date,
-        barstaff_only=False,
-    ):
-        if not employees:
-            return None
-        return planner._pick_employee_for_shift(
-            employees,
-            weekday,
-            slot,
-            planned_hours,
-            day_hours,
-            last_shift_end,
-            shift_date,
-            barstaff_only=barstaff_only,
-        )
-
     def generate_schedule_template_from_preferences(self):
-        """Construit l'emploi du temps type : 4 employes, preferences, contraintes legales.
+        """Construit l'emploi du temps type : 1 employe par creneau d'ouverture.
 
-        - Creneau jour : 1 barman
-        - Creneau soir : 1 barman + 1 barmaid si possible (couverture legale + equipe complete)
-        - Max 20 h/semaine, 10 h/jour, 11 h de repos entre shifts
+        - Respect des disponibilites et preferences
+        - Max 24 h/semaine, 10 h/jour, 11 h de repos entre shifts
         """
         Week = self.env["refuge.schedule.week"].sudo()
         Template = self.env["refuge.schedule.template.shift"].sudo().with_context(refuge_skip_template_sync=True)
         for company in self:
             company.refuge_schedule_template_shift_ids.unlink()
-            employees = self.env["hr.employee"].sudo().search(
-                [("name", "in", ["Corentin Leblanc", "Marlène Dupont", "Anthony Faure", "Julie Perrin"])],
-                order="name",
-            )
-            if not employees:
-                employees = self.env["hr.employee"].sudo().search([], order="name")
+            employees = self.env["hr.employee"].sudo().search_refuge_plannable()
             opening_slots = company._get_opening_slot_dicts()
             if not employees or not opening_slots:
                 continue
@@ -184,12 +154,48 @@ class ResCompany(models.Model):
             planned_hours = {employee.id: 0.0 for employee in employees}
             day_hours = {}
             last_shift_end = {}
-            Week.new({"week_start": TEMPLATE_REFERENCE_MONDAY})
+            covered_slots = set()
 
-            employees_by_name = {employee.name: employee for employee in employees}
-            self._apply_validated_reference_template(
-                company, Template, employees_by_name, planned_hours, day_hours, last_shift_end, Week
+            WeekModel = self.env["refuge.schedule.week"]
+            employees_by_name = WeekModel._employees_by_reference_name(employees)
+            sorted_specs = WeekModel._sort_reference_shift_specs(
+                REFUGE_OPTIMAL_WEEK_SHIFTS, employees_by_name
             )
+            for spec in sorted_specs:
+                employee = employees_by_name.get(spec["employee"])
+                if not employee:
+                    continue
+                weekday = int(spec["weekday"])
+                shift_date = TEMPLATE_REFERENCE_MONDAY + timedelta(days=weekday)
+                slot = {
+                    "weekday": weekday,
+                    "label": "Soir" if float(spec["start"]) >= 17.0 else "Jour",
+                    "start": float(spec["start"]),
+                    "end": float(spec["end"]),
+                }
+                if not self._template_can_assign(
+                    employee,
+                    weekday,
+                    slot,
+                    planned_hours,
+                    day_hours,
+                    last_shift_end,
+                    Week,
+                    shift_date,
+                ):
+                    continue
+                self._create_template_shift_line(
+                    Template,
+                    company,
+                    weekday,
+                    slot,
+                    employee,
+                    planned_hours,
+                    day_hours,
+                    last_shift_end,
+                    Week,
+                    shift_date,
+                )
             company._apply_template_to_open_weeks()
         return True
 

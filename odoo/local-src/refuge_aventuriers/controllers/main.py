@@ -23,6 +23,8 @@ _REFUGE_AUTH_METHODS = frozenset(
         "save_shift",
         "delete_shift",
         "generate_planning_week",
+        "apply_client_generated_planning",
+        "cycle_planning_proposal",
         "validate_planning_week",
         "apply_template_to_week",
         "save_week_as_default_template",

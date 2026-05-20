@@ -422,9 +422,6 @@
                                                 <strong t-esc="state.payload.stats.supplier_count || 0"/>
                                             </div>
                                         </div>
-                                        <div class="rfcc-alert rfcc-alert--warning" t-if="currentWeek and currentWeek.warning_text">
-                                            <pre class="mb-0" t-esc="currentWeek.warning_text"/>
-                                        </div>
                                         <div class="rfcc-overview-card__actions">
                                             <button type="button" class="rfcc-btn rfcc-btn--primary rfcc-btn--sm" t-on-click="() => this.generatePlanningWeek()">Regenerer</button>
                                             <button type="button" class="rfcc-btn rfcc-btn--ghost rfcc-btn--sm" t-on-click="() => this.validatePlanningWeek()">Valider</button>
@@ -824,7 +821,7 @@
                             </article>
                         </section>
 
-                        <section t-if="state.tab === 'calendar'" class="rfcc-section rfcc-planning">
+                        <section t-if="state.tab === 'calendar'" class="rfcc-section rfcc-planning rfcc-planning-layout">
                             <article class="rfcc-panel rfcc-panel--toolbar">
                                 <div>
                                     <span class="rfcc-eyebrow">Agenda</span>
@@ -893,13 +890,17 @@
                                 </div>
                             </article>
 
-                            <div t-if="currentWeekInfo and currentWeekInfo.warning_text" class="rfcc-alert rfcc-alert--warning mb-3">
-                                <pre class="mb-0" t-esc="currentWeekInfo.warning_text"/>
-                            </div>
-                            <article class="rfcc-panel">
+                            <article class="rfcc-panel rfcc-panel--calendar">
                                 <div class="rfcc-panel__head">
                                     <h2>Calendrier equipe</h2>
+                                    <ul class="rfcc-planning-legend">
+                                        <li><span class="rfcc-planning-legend__swatch rfcc-planning-legend__swatch--open"/> Creneau couvert</li>
+                                        <li><span class="rfcc-planning-legend__swatch rfcc-planning-legend__swatch--hole"/> Creneau a pourvoir</li>
+                                        <li><span class="rfcc-planning-legend__swatch rfcc-planning-legend__swatch--pref"/> Hors preference</li>
+                                        <li><span class="rfcc-planning-legend__swatch rfcc-planning-legend__swatch--avail"/> Sur demande / indispo</li>
+                                    </ul>
                                 </div>
+                                <div class="rfcc-calendar-scroll">
                                 <div class="rfcc-calendar">
                                     <div class="rfcc-calendar__head">
                                         <div class="rfcc-calendar__corner"/>
@@ -935,7 +936,7 @@
                                                      t-as="slot"
                                                      t-key="'open-' + day.date + '-' + slot.id"
                                                      t-att-style="openingStyle(slot)"
-                                                     t-att-data-status="isSlotCoveredByBarman(day.date, slot) ? 'ok' : 'hole'"/>
+                                                     t-att-data-status="isSlotCovered(day.date, slot) ? 'ok' : 'hole'"/>
                                                 <div t-foreach="dayEventsWithLane(day.date)"
                                                      t-as="shift"
                                                      t-key="'evt-' + shift.id"
@@ -948,11 +949,15 @@
                                                      t-on-click="(ev) => this.onCalendarEntryClick(ev, shift)">
                                                     <strong t-esc="shift.employee_name"/>
                                                     <span t-esc="formatHour(shift.start_hour) + ' – ' + formatHour(displayedEndHour(shift))"/>
-                                                    <div t-if="canManagePlanning" class="rfcc-calendar__resize" t-on-mousedown="(ev) => this.onResizeStart(ev, shift)"/>
+                                                    <div t-if="canManagePlanning"
+                                                         class="rfcc-calendar__resize"
+                                                         t-on-pointerdown.stop="(ev) => this.onResizeStart(ev, shift)"
+                                                         t-on-click.stop="() => {}"/>
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
+                                </div>
                                 </div>
                             </article>
 
@@ -970,7 +975,7 @@
                                                 t-att-value="state.modal.draft.employee_id"
                                                 t-on-change="(ev) => this.onModalEmployeeChange(ev)">
                                             <option value="">Selectionner</option>
-                                            <option t-foreach="state.payload.employees" t-as="employee" t-key="employee.id" t-att-value="employee.id" t-esc="employee.name"/>
+                                            <option t-foreach="plannableEmployees" t-as="employee" t-key="employee.id" t-att-value="employee.id" t-esc="employee.name"/>
                                         </select>
                                         <p t-if="modalSchedulingHint()" class="rfcc-modal-hint mb-3" t-esc="modalSchedulingHint()"/>
                                         <label class="rfcc-label">Role</label>

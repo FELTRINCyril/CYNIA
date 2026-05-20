@@ -1,3 +1,4 @@
+import random
 import re
 from collections import defaultdict
 from urllib.parse import quote
@@ -177,7 +178,7 @@ class RefugeAppService(models.AbstractModel):
             limit=40,
         )
         tables = self.env["refuge.table"].sudo().search([], order="sequence, name")
-        employees = self.env["hr.employee"].sudo().search([], order="name asc")
+        employees = self.env["hr.employee"].sudo().search_refuge_plannable()
         shifts = self._shifts_for_week(week)
         opening_slots = self.env.company.refuge_opening_slot_ids.sorted(key=lambda slot: (int(slot.weekday), slot.start_hour))
 
@@ -447,6 +448,8 @@ class RefugeAppService(models.AbstractModel):
             )
         if not week.customized and not week.shift_ids:
             week._apply_company_template()
+        if self._get_app_role() == "admin":
+            week._purge_non_plannable_shifts()
         return week
 
     @api.model
@@ -638,11 +641,83 @@ class RefugeAppService(models.AbstractModel):
 
     @api.model
     def generate_planning_week(self, week_start):
+        """Genere cote serveur (meme algorithme glouton SAE que planning_generator.js)."""
         self._check_planning_admin_role()
         week = self._ensure_week(self._normalize_week_start(week_start))
         week.action_generate_proposal()
         week.write({"customized": True})
-        return True
+        return self._planning_generation_result(week)
+
+    @api.model
+    def apply_client_generated_planning(self, week_start, variants):
+        """Enregistre les plannings calcules par l'app OWL (planning_generator.js)."""
+        self._check_planning_admin_role()
+        week = self._ensure_week(self._normalize_week_start(week_start))
+        week._purge_non_plannable_shifts()
+        if not variants:
+            raise UserError(_("Aucune proposition de planning recue."))
+
+        alternatives = []
+        opening_count = len(week._get_company_opening_slots())
+        for index, variant in enumerate(variants, start=1):
+            assignments = variant.get("assignments") or []
+            if not assignments or len(assignments) < opening_count:
+                continue
+            uncovered = float(variant.get("uncovered_hours") or 0.0)
+            alternatives.append(
+                {
+                    "label": _("Proposition %(num)s") % {"num": index},
+                    "is_reference": False,
+                    "score": 0.0,
+                    "assignments": assignments,
+                    "warnings": variant.get("unassigned") or [],
+                    "uncovered_hours": uncovered,
+                    "hours_by_employee": {},
+                }
+            )
+        if not alternatives:
+            raise UserError(
+                _(
+                    "Impossible de generer un planning : verifiez les disponibilites (O/X/~) "
+                    "et les contraintes (24 h/sem., 10 h/jour, 11 h de repos)."
+                )
+            )
+
+        order_rng = random.Random()
+        order_rng.shuffle(alternatives)
+        week.write(
+            {
+                "proposal_alternatives": alternatives,
+                "proposal_index": 0,
+                "customized": True,
+            }
+        )
+        week._apply_proposal_index(0)
+        return self._planning_generation_result(week)
+
+    def _planning_generation_result(self, week):
+        alternatives = week.proposal_alternatives or []
+        proposal = alternatives[week.proposal_index] if alternatives else {}
+        return {
+            "proposal_count": week.proposal_count,
+            "proposal_index": week.proposal_index,
+            "proposal_label": proposal.get("label"),
+            "uncovered_hours": week.uncovered_hours,
+        }
+
+    @api.model
+    def cycle_planning_proposal(self, week_start, step=1):
+        """Affiche la proposition suivante ou precedente (memorisee en JSON)."""
+        self._check_planning_admin_role()
+        week = self._ensure_week(self._normalize_week_start(week_start))
+        week.action_cycle_proposal(step)
+        alternatives = week.proposal_alternatives or []
+        proposal = alternatives[week.proposal_index] if alternatives else {}
+        return {
+            "proposal_count": week.proposal_count,
+            "proposal_index": week.proposal_index,
+            "proposal_label": proposal.get("label"),
+        }
 
     @api.model
     def validate_planning_week(self, week_start):
@@ -674,10 +749,11 @@ class RefugeAppService(models.AbstractModel):
     def _shifts_for_week(self, week):
         if not week:
             return self.env["refuge.schedule.shift"]
-        return self.env["refuge.schedule.shift"].sudo().search(
+        shifts = self.env["refuge.schedule.shift"].sudo().search(
             [("week_id", "=", week.id)],
             order="date, start_hour, employee_id",
         )
+        return shifts.filtered(lambda shift: shift.employee_id._is_refuge_plannable())
 
     def _serialize_tables(self, tables, active_order_counts=None):
         active_order_counts = active_order_counts or {}
@@ -707,6 +783,18 @@ class RefugeAppService(models.AbstractModel):
     def _serialize_week(self, week):
         if not week:
             return False
+        alternatives = week.proposal_alternatives or []
+        proposal_labels = []
+        if isinstance(alternatives, list):
+            proposal_labels = [
+                {
+                    "index": index,
+                    "label": item.get("label") or _("Proposition %(num)s") % {"num": index + 1},
+                    "is_reference": bool(item.get("is_reference")),
+                    "score": item.get("score") or 0.0,
+                }
+                for index, item in enumerate(alternatives)
+            ]
         return {
             "id": week.id,
             "name": week.name,
@@ -716,6 +804,9 @@ class RefugeAppService(models.AbstractModel):
             "warning_text": week.warning_text or "",
             "uncovered_hours": week.uncovered_hours,
             "is_past": week._is_past_week(),
+            "proposal_count": week.proposal_count,
+            "proposal_index": week.proposal_index,
+            "proposal_labels": proposal_labels,
         }
 
     def _serialize_order(self, order):

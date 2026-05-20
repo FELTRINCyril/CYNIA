@@ -1,6 +1,7 @@
 from odoo import api, fields, models
 
 from .refuge_company_opening import RefugeCompanyOpeningDay
+from .refuge_reference_data import refuge_reference_employee_names
 
 
 class HrEmployee(models.Model):
@@ -8,7 +9,7 @@ class HrEmployee(models.Model):
 
     refuge_contract_type = fields.Char("Type de contrat")
     refuge_hire_date = fields.Date("Date d'embauche")
-    refuge_weekly_hours = fields.Float("Heures contractuelles / semaine", default=20.0)
+    refuge_weekly_hours = fields.Float("Heures contractuelles / semaine", default=24.0)
     refuge_preferred_start = fields.Float("Debut prefere", default=10.0)
     refuge_preferred_end = fields.Float(
         "Fin preferee",
@@ -29,6 +30,38 @@ class HrEmployee(models.Model):
     refuge_last_name = fields.Char("Nom")
     refuge_email = fields.Char("Email professionnel")
     refuge_availability_ids = fields.One2many("refuge.employee.availability", "employee_id", string="Disponibilites")
+
+    @api.model
+    def _refuge_reference_names(self):
+        return refuge_reference_employee_names()
+
+    def _is_refuge_plannable(self):
+        """Uniquement les 4 employes metier du Refuge, pas les comptes admin Odoo."""
+        self.ensure_one()
+        name = (self.name or "").strip()
+        if name in self._refuge_reference_names():
+            return True
+        if self.refuge_hire_date and self.refuge_contract_type:
+            return True
+        return False
+
+    @api.model
+    def _refuge_plannable_domain(self):
+        names = list(self._refuge_reference_names())
+        return [
+            "|",
+            "&",
+            ("refuge_hire_date", "!=", False),
+            ("refuge_contract_type", "!=", False),
+            ("name", "in", names),
+        ]
+
+    @api.model
+    def search_refuge_plannable(self, extra_domain=None, order="name"):
+        domain = self._refuge_plannable_domain()
+        if extra_domain:
+            domain = ["&"] + domain + list(extra_domain)
+        return self.search(domain, order=order).filtered(lambda employee: employee._is_refuge_plannable())
 
     def _refuge_full_name(self, first_name=None, last_name=None):
         self.ensure_one()

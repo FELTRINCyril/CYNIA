@@ -9,7 +9,7 @@ REFUGE_REFERENCE_EMPLOYEES = [
         "hire_date": "2021-06-03",
         "email": "corentin.leblanc@refuge-aventuriers.fr",
         "contract": "CDI Temps Partiel",
-        "weekly_hours": 20.0,
+        "weekly_hours": 24.0,
         "preferred_start": 10.0,
         "preferred_end": 18.0,
         "preferred_ends_next_day": False,
@@ -23,7 +23,7 @@ REFUGE_REFERENCE_EMPLOYEES = [
         "hire_date": "2021-09-15",
         "email": "marlene.dupont@refuge-aventuriers.fr",
         "contract": "CDI Temps Partiel",
-        "weekly_hours": 20.0,
+        "weekly_hours": 24.0,
         "preferred_start": 18.0,
         "preferred_end": 1.0,
         "preferred_ends_next_day": True,
@@ -37,7 +37,7 @@ REFUGE_REFERENCE_EMPLOYEES = [
         "hire_date": "2022-03-01",
         "email": "anthony.faure@refuge-aventuriers.fr",
         "contract": "CDI Temps Partiel",
-        "weekly_hours": 20.0,
+        "weekly_hours": 24.0,
         "preferred_start": 10.0,
         "preferred_end": 1.0,
         "preferred_ends_next_day": True,
@@ -51,7 +51,7 @@ REFUGE_REFERENCE_EMPLOYEES = [
         "hire_date": "2022-11-14",
         "email": "julie.perrin@refuge-aventuriers.fr",
         "contract": "CDI Temps Partiel",
-        "weekly_hours": 20.0,
+        "weekly_hours": 24.0,
         "preferred_start": 16.0,
         "preferred_end": 1.0,
         "preferred_ends_next_day": True,
@@ -59,12 +59,11 @@ REFUGE_REFERENCE_EMPLOYEES = [
     },
 ]
 
-# O = disponible, X = indisponible, ~ = sur demande
 REFUGE_REFERENCE_AVAILABILITY_ROWS = [
     {
         "name": "Corentin Leblanc",
         "preference": "10h–18h",
-        "days": {"0": "X", "1": "O", "2": "O", "3": "O", "4": "O", "5": "O", "6": "X"},
+        "days": {"0": "X", "1": "O", "2": "O", "3": "O", "4": "O", "5": "O", "6": "O"},
     },
     {
         "name": "Marlène Dupont",
@@ -74,26 +73,42 @@ REFUGE_REFERENCE_AVAILABILITY_ROWS = [
     {
         "name": "Anthony Faure",
         "preference": "Flexible",
-        "days": {"0": "X", "1": "O", "2": "X", "3": "O", "4": "O", "5": "O", "6": "O"},
+        "days": {"0": "X", "1": "O", "2": "O", "3": "O", "4": "O", "5": "O", "6": "O"},
     },
     {
         "name": "Julie Perrin",
         "preference": "Après 16h",
-        "days": {"0": "X", "1": "X", "2": "O", "3": "X", "4": "O", "5": "O", "6": "O"},
+        "days": {"0": "X", "1": "X", "2": "O", "3": "O", "4": "O", "5": "O", "6": "O"},
     },
 ]
 
 AVAILABILITY_SYMBOL_MAP = {"O": "available", "~": "on_request", "X": "unavailable"}
 
-# Planning type prioritaire (valide ensuite par les contraintes legales a l'import).
-REFUGE_DEFAULT_TEMPLATE_SHIFTS = [
+# 12 shifts : 6 jours ouverts, 1 employe par creneau (jour 10h-17h30 + soir 17h30-01h).
+# Planning manuel de reference (SAE) : 3 x 7,5 h = 22,5 h / employe / semaine.
+REFUGE_OPTIMAL_WEEK_SHIFTS = [
     {"weekday": "1", "start": 10.0, "end": 17.5, "employee": "Corentin Leblanc"},
     {"weekday": "1", "start": 17.5, "end": 25.0, "employee": "Anthony Faure"},
-    {"weekday": "2", "start": 17.5, "end": 25.0, "employee": "Corentin Leblanc"},
-    {"weekday": "2", "start": 17.5, "end": 25.0, "employee": "Marlène Dupont"},
-    {"weekday": "4", "start": 17.5, "end": 25.0, "employee": "Anthony Faure"},
-    {"weekday": "4", "start": 17.5, "end": 25.0, "employee": "Julie Perrin"},
+    {"weekday": "2", "start": 10.0, "end": 17.5, "employee": "Corentin Leblanc"},
+    {"weekday": "2", "start": 17.5, "end": 25.0, "employee": "Julie Perrin"},
+    {"weekday": "3", "start": 10.0, "end": 17.5, "employee": "Anthony Faure"},
+    {"weekday": "3", "start": 17.5, "end": 25.0, "employee": "Marlène Dupont"},
+    {"weekday": "4", "start": 10.0, "end": 17.5, "employee": "Julie Perrin"},
+    {"weekday": "4", "start": 17.5, "end": 25.0, "employee": "Marlène Dupont"},
     {"weekday": "5", "start": 10.0, "end": 17.5, "employee": "Corentin Leblanc"},
-    {"weekday": "6", "start": 17.5, "end": 25.0, "employee": "Anthony Faure"},
-    {"weekday": "6", "start": 17.5, "end": 25.0, "employee": "Marlène Dupont"},
+    {"weekday": "5", "start": 17.5, "end": 25.0, "employee": "Marlène Dupont"},
+    {"weekday": "6", "start": 10.0, "end": 17.5, "employee": "Anthony Faure"},
+    {"weekday": "6", "start": 17.5, "end": 25.0, "employee": "Julie Perrin"},
 ]
+
+REFUGE_DEFAULT_TEMPLATE_SHIFTS = REFUGE_OPTIMAL_WEEK_SHIFTS
+
+
+def refuge_reference_employee_names():
+    """Noms HR des 4 employes du Refuge (y compris alias legacy)."""
+    names = set()
+    for spec in REFUGE_REFERENCE_EMPLOYEES:
+        names.add(f"{spec['first_name']} {spec['last_name']}")
+        for legacy in spec.get("legacy_names", []):
+            names.add(legacy)
+    return names

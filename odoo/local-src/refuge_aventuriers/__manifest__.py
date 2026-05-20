@@ -1,6 +1,6 @@
 {
     "name": "Refuge des Aventuriers",
-    "version": "17.0.1.2.37",
+    "version": "17.0.1.2.52",
     "summary": "Migration metier complete du Refuge des Aventuriers",
     "author": "OpenAI",
     "license": "LGPL-3",
@@ -41,9 +41,16 @@
     ],
     "assets": {
         "web.assets_backend": [
-            "refuge_aventuriers/static/src/backend/refuge_control_center.js",
+            # Dependances de refuge_control_center (importees depuis static/src/backend/);
+            # elles doivent etre dans ce bundle sinon /web charge un module manquant.
+            "refuge_aventuriers/static/src/app/refuge_api.js",
+            "refuge_aventuriers/static/src/app/refuge_order.xml",
+            "refuge_aventuriers/static/src/app/refuge_order.js",
+            "refuge_aventuriers/static/src/frontend/refuge_table_app.scss",
+            "refuge_aventuriers/static/src/backend/planning_generator.js",
             "refuge_aventuriers/static/src/backend/refuge_control_center.xml",
             "refuge_aventuriers/static/src/backend/refuge_control_center.scss",
+            "refuge_aventuriers/static/src/backend/refuge_control_center.js",
         ],
         "point_of_sale._assets_pos": [
             "refuge_aventuriers/static/src/pos/*.js",
@@ -72,6 +79,7 @@
             "web/static/lib/owl/owl.js",
             "web/static/lib/owl/odoo_module.js",
             ("include", "web._assets_core"),
+            "refuge_aventuriers/static/src/backend/planning_generator.js",
             "refuge_aventuriers/static/src/backend/refuge_control_center.js",
             "refuge_aventuriers/static/src/backend/refuge_control_center.xml",
             "refuge_aventuriers/static/src/backend/refuge_control_center.scss",
