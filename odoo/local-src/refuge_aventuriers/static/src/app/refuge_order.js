@@ -26,14 +26,18 @@ export class RefugeCartPanel extends Component {
         "hasLoyalty",
         "displayLoyaltyPoints",
         "pointsSpent",
-        "maxFreeDrinkPrice",
         "loyaltyLoading",
         "discountOptions",
         "selectedDiscount",
         "toggleDiscount",
-        "toggleFreeUnit",
+        "showLoyaltyStepperForLine",
+        "subFreeUnit",
+        "canSubFree",
         "addFreeUnit",
         "canAddMoreFree",
+        "isEligibleInCart",
+        "freeLoyaltyPointsOnLine",
+        "isDiscountDisabled",
         "loyaltyHint",
         "submitting",
         "submitOrder",
@@ -89,6 +93,9 @@ export class RefugeOrderPanel extends Component {
             this.state.errorMessage = "Impossible de charger le menu.";
         } finally {
             this.state.loading = false;
+        }
+        if (this.props.token && this.hasLoyalty) {
+            await this.refreshLoyaltyOptions();
         }
     }
 
@@ -189,13 +196,19 @@ export class RefugeOrderPanel extends Component {
         if (!this.hasLoyalty) {
             return "";
         }
-        const max = this.state.maxFreeDrinkPrice;
-        const canAffordDrink =
-            this.pointsRemaining >= FREE_DRINK_POINTS || this.totalFreeUnitsSelected > 0;
-        if (!this.state.cartEligibleDrinks.length && canAffordDrink) {
-            return `Ajoutez une boisson a ${max.toFixed(2)} € max. au panier pour l'offrir (-200 pts).`;
+        if (!this.cartItems.length) {
+            return "";
         }
-        return "";
+        if (this.state.cartEligibleDrinks.length) {
+            return "";
+        }
+        if (this.state.maxFreeDrinks <= 0) {
+            return "";
+        }
+        const max = this.state.maxFreeDrinkPrice;
+        return `Aucune boisson éligible dans le panier. Ajoutez une boisson à ${max.toFixed(
+            2
+        )} € max., puis indiquez combien d'unités offrir avec les boutons − / + sous la ligne (−${FREE_DRINK_POINTS} pts par unité).`;
     }
 
     freeUnitsForProduct(productId) {
@@ -210,18 +223,35 @@ export class RefugeOrderPanel extends Component {
         return this.state.cartEligibleDrinks.some((d) => d.id === productId);
     }
 
-    canOfferProduct(productId, qty) {
+    showLoyaltyStepperForLine(productId) {
         if (!this.isEligibleInCart(productId)) {
             return false;
         }
-        const current = this.freeUnitsForProduct(productId);
-        if (current > 0) {
+        const cur = this.freeUnitsForProduct(productId);
+        if (cur > 0) {
             return true;
         }
-        return (
-            this.pointsRemaining >= FREE_DRINK_POINTS &&
-            this.totalFreeUnitsSelected < this.state.maxFreeDrinks
-        );
+        return this.state.maxFreeDrinks > 0;
+    }
+
+    freeLoyaltyPointsOnLine(productId) {
+        return this.freeUnitsForProduct(productId) * FREE_DRINK_POINTS;
+    }
+
+    canSubFree(productId) {
+        return this.freeUnitsForProduct(productId) > 0;
+    }
+
+    subFreeUnit(productId) {
+        const current = this.freeUnitsForProduct(productId);
+        if (current <= 0) {
+            return;
+        }
+        if (current <= 1) {
+            delete this.state.freeUnitsByProduct[productId];
+        } else {
+            this.state.freeUnitsByProduct[productId] = current - 1;
+        }
     }
 
     canAddMoreFree(productId, qty) {
@@ -289,21 +319,6 @@ export class RefugeOrderPanel extends Component {
         this.state.selectedDiscount = code;
     }
 
-    toggleFreeUnit(productId, qty) {
-        const current = this.freeUnitsForProduct(productId);
-        if (current > 0) {
-            delete this.state.freeUnitsByProduct[productId];
-            return;
-        }
-        if (this.pointsRemaining < FREE_DRINK_POINTS) {
-            return;
-        }
-        if (this.totalFreeUnitsSelected >= this.state.maxFreeDrinks) {
-            return;
-        }
-        this.state.freeUnitsByProduct[productId] = 1;
-    }
-
     addFreeUnit(productId, qty) {
         const current = this.freeUnitsForProduct(productId);
         if (!this.canAddMoreFree(productId, qty)) {
@@ -327,22 +342,30 @@ export class RefugeOrderPanel extends Component {
     }
 
     async refreshLoyaltyOptions() {
-        if (!this.hasLoyalty || !this.cartItems.length) {
+        if (!this.hasLoyalty) {
             this.state.discountOptions = [];
             this.state.cartEligibleDrinks = [];
             this.state.selectedDiscount = "";
             this.state.freeUnitsByProduct = {};
             return;
         }
+
+        const lines = this.lineSpecs;
         this.state.loyaltyLoading = true;
         try {
-            const payload = await refugeLoyaltyOptions(this.lineSpecs);
+            const payload = await refugeLoyaltyOptions(lines);
             this.state.loyaltyPoints = payload.points ?? this.props.loyaltyPoints ?? 0;
             this.state.loyaltyLoaded = true;
             this.state.maxFreeDrinkPrice = payload.max_free_drink_price ?? 8;
             this.state.maxFreeDrinks = payload.max_free_drinks ?? 0;
             this.state.discountOptions = payload.discount_options || [];
             this.state.cartEligibleDrinks = payload.cart_eligible_drinks || [];
+
+            if (!lines.length) {
+                this.state.selectedDiscount = "";
+                this.state.freeUnitsByProduct = {};
+                return;
+            }
 
             if (
                 this.state.selectedDiscount &&
@@ -373,7 +396,7 @@ export class RefugeOrderPanel extends Component {
         }
         const selections = this.buildLoyaltySelections();
         if (selections.free_units.length && !this.state.cartEligibleDrinks.length) {
-            this.state.errorMessage = this.loyaltyHint || "Ajoutez une boisson eligible au panier.";
+            this.state.errorMessage = this.loyaltyHint || "Ajoutez une boisson éligible au panier.";
             return;
         }
         if (this.pointsSpent > this.displayLoyaltyPoints) {

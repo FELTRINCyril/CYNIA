@@ -515,20 +515,29 @@ class PosOrder(models.Model):
 
             if order.partner_id:
                 earned_points = int(max(order.amount_total, 0))
-                spent_points = (
-                    0
-                    if order.refuge_loyalty_points_deducted
-                    else (order.refuge_loyalty_points_spent or 0)
-                )
-                order.partner_id.refuge_apply_loyalty_change(
-                    earned_points=earned_points,
-                    spent_points=spent_points,
-                    amount_total=order.amount_total,
-                )
+                partner = order.partner_id
+                if order.refuge_loyalty_points_deducted:
+                    # Commande table : les points gagnes ne sont pas recopies depuis la carte dans
+                    # confirm_coupon_programs ; seul ce hook met a jour le solde partenaire.
+                    partner.refuge_apply_loyalty_change(
+                        earned_points=earned_points,
+                        spent_points=0,
+                        amount_total=order.amount_total,
+                    )
+                else:
+                    # POS standard : pos_loyalty a deja credite la carte dans confirm_coupon_programs
+                    # et notre override y a synchronise refuge_loyalty_points — ne pas re-ajouter earned.
+                    partner.write(
+                        {
+                            "refuge_total_spent": partner.refuge_total_spent + order.amount_total,
+                            "refuge_loyalty_last_activity": fields.Date.today(),
+                        }
+                    )
+                    partner._refuge_ensure_loyalty_card(points=partner.refuge_loyalty_points)
                 order.write(
                     {
                         "refuge_loyalty_points_earned": earned_points,
-                        "refuge_loyalty_balance_after": order.partner_id.refuge_loyalty_points,
+                        "refuge_loyalty_balance_after": partner.refuge_loyalty_points,
                     }
                 )
 

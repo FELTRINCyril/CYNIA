@@ -28,46 +28,66 @@
         <aside class="rta-cart">
             <h2 class="rta-cart__title">Votre commande</h2>
             <p t-if="!props.cartItems.length" class="rta-cart__empty">Ajoutez des produits pour commencer.</p>
-            <ul t-else="" class="rta-cart__items">
+            <ul t-else="" class="rta-cart__items" role="list">
                 <li t-foreach="props.cartItems" t-as="item" t-key="item.id" class="rta-cart__item">
-                    <div class="rta-cart__item-main">
-                        <span class="rta-cart__item-name">
-                            <t t-esc="item.qty"/> × <t t-esc="item.name"/>
-                            <span t-if="props.isProductFree(item.id)" class="rta-badge rta-badge--free">Offert</span>
-                            <span t-elif="props.isEligibleInCart(item.id)" class="rta-badge rta-badge--eligible">Eligible offre</span>
-                        </span>
-                        <strong t-esc="(item.qty * item.price).toFixed(2) + ' €'"/>
+                    <div class="rta-cart__item-top">
+                        <div class="rta-cart__item-leading">
+                            <span class="rta-cart__qty" t-esc="item.qty"/>
+                            <div class="rta-cart__item-info">
+                                <span class="rta-cart__name" t-esc="item.name"/>
+                                <div t-if="props.isProductFree(item.id) || props.isEligibleInCart(item.id)" class="rta-cart__tags">
+                                    <span t-if="props.isProductFree(item.id)" class="rta-badge rta-badge--free">Offert</span>
+                                    <span t-if="props.isEligibleInCart(item.id) &amp;&amp; !props.isProductFree(item.id)" class="rta-badge rta-badge--eligible">Éligible</span>
+                                </div>
+                            </div>
+                        </div>
+                        <span class="rta-cart__line-total" t-esc="(item.qty * item.price).toFixed(2) + ' €'"/>
                     </div>
-                    <div t-if="props.canOfferProduct(item.id, item.qty)" class="rta-cart__free-row">
-                        <label class="rta-cart__free-toggle">
-                            <input type="checkbox"
-                                t-att-checked="props.freeUnitsForProduct(item.id) > 0"
-                                t-on-change="() => props.toggleFreeUnit(item.id, item.qty)"/>
-                            <span>
-                                Offrir
-                                <t t-if="props.freeUnitsForProduct(item.id) > 1">
-                                    (<t t-esc="props.freeUnitsForProduct(item.id)"/>× −200 pts)
-                                </t>
-                                <t t-else=""> (−200 pts)</t>
-                            </span>
-                        </label>
-                        <button t-if="props.canAddMoreFree(item.id, item.qty)"
-                            type="button"
-                            class="rta-cart__free-more"
-                            t-on-click="() => props.addFreeUnit(item.id, item.qty)">+</button>
+                    <div t-if="props.showLoyaltyStepperForLine(item.id)" class="rta-cart__offer-row">
+                        <div class="rta-cart__offer-block">
+                            <div class="rta-cart__offer-head">
+                                <span class="rta-cart__offer-title">Unités offertes (fidélité)</span>
+                                <span class="rta-cart__offer-hint">200 pts par unité</span>
+                            </div>
+                            <div class="rta-cart__stepper" role="group" aria-label="Nombre d'unités offertes avec la fidélité">
+                                <button type="button"
+                                    class="rta-cart__stepper-btn"
+                                    t-att-disabled="!props.canSubFree(item.id)"
+                                    t-on-click="() => props.subFreeUnit(item.id)">
+                                    <span aria-hidden="true">−</span>
+                                    <span class="rta-sr-only">Diminuer le nombre d'unités offertes</span>
+                                </button>
+                                <span class="rta-cart__stepper-val">
+                                    <span class="rta-cart__stepper-num" t-esc="props.freeUnitsForProduct(item.id)"/>
+                                    <span class="rta-cart__stepper-sep">/</span>
+                                    <span class="rta-cart__stepper-max" t-esc="item.qty"/>
+                                    <span class="rta-cart__stepper-caption">offertes</span>
+                                </span>
+                                <button type="button"
+                                    class="rta-cart__stepper-btn rta-cart__stepper-btn--plus"
+                                    t-att-disabled="!props.canAddMoreFree(item.id, item.qty)"
+                                    t-on-click="() => props.addFreeUnit(item.id, item.qty)">
+                                    <span aria-hidden="true">+</span>
+                                    <span class="rta-sr-only">Augmenter le nombre d'unités offertes</span>
+                                </button>
+                            </div>
+                            <p t-if="props.freeUnitsForProduct(item.id) > 0" class="rta-cart__offer-pts">
+                                Soit <strong t-esc="props.freeLoyaltyPointsOnLine(item.id)"/> pts sur cette ligne
+                            </p>
+                        </div>
                     </div>
                 </li>
             </ul>
 
             <div t-if="props.hasLoyalty" class="rta-loyalty">
                 <div class="rta-loyalty__head">
-                    <span>Fidelite</span>
+                    <span>Fidélité</span>
                     <strong><t t-esc="props.pointsSpent"/> / <t t-esc="props.displayLoyaltyPoints"/> pts</strong>
                 </div>
                 <p t-if="props.loyaltyLoading" class="rta-cart__empty">Calcul...</p>
-                <p t-elif="props.loyaltyHint" class="rta-loyalty__hint" t-esc="props.loyaltyHint"/>
+                <p t-elif="props.loyaltyHint" class="rta-loyalty__hint rta-loyalty__hint--subtle" t-esc="props.loyaltyHint"/>
                 <div t-if="!props.loyaltyLoading" class="rta-loyalty__discounts">
-                    <p class="rta-loyalty__section-label">Remises (cumulables avec boissons offertes)</p>
+                    <p class="rta-loyalty__section-label">Remises (cumulables)</p>
                     <label t-foreach="props.discountOptions" t-as="opt" t-key="opt.code" class="rta-loyalty__option">
                         <input type="checkbox"
                             t-att-checked="props.selectedDiscount === opt.code"
@@ -102,7 +122,7 @@
                 <strong t-esc="'-' + props.freeDrinkAmount.toFixed(2) + ' €'"/>
             </div>
             <div t-if="props.discountAmount" class="rta-cart__discount">
-                <span>Remise fidelite</span>
+                <span>Remise fidélité</span>
                 <strong t-esc="'-' + props.discountAmount.toFixed(2) + ' €'"/>
             </div>
             <div class="rta-cart__total">
@@ -148,7 +168,6 @@
                     hasLoyalty="hasLoyalty"
                     displayLoyaltyPoints="displayLoyaltyPoints"
                     pointsSpent="pointsSpent"
-                    maxFreeDrinkPrice="state.maxFreeDrinkPrice"
                     loyaltyLoading="state.loyaltyLoading"
                     discountOptions="state.discountOptions"
                     selectedDiscount="state.selectedDiscount"
@@ -156,12 +175,14 @@
                     setCustomerName.bind="setCustomerName"
                     setNote.bind="setNote"
                     toggleDiscount.bind="toggleDiscount"
-                    toggleFreeUnit.bind="toggleFreeUnit"
+                    showLoyaltyStepperForLine.bind="showLoyaltyStepperForLine"
+                    subFreeUnit.bind="subFreeUnit"
+                    canSubFree.bind="canSubFree"
                     isProductFree.bind="isProductFree"
                     isEligibleInCart.bind="isEligibleInCart"
-                    canOfferProduct.bind="canOfferProduct"
                     canAddMoreFree.bind="canAddMoreFree"
                     addFreeUnit.bind="addFreeUnit"
+                    freeLoyaltyPointsOnLine.bind="freeLoyaltyPointsOnLine"
                     isDiscountDisabled.bind="isDiscountDisabled"
                     freeUnitsForProduct.bind="freeUnitsForProduct"
                     submitting="state.submitting"

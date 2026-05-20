@@ -1,6 +1,6 @@
 {
     "name": "Refuge des Aventuriers",
-    "version": "17.0.1.2.31",
+    "version": "17.0.1.2.37",
     "summary": "Migration metier complete du Refuge des Aventuriers",
     "author": "OpenAI",
     "license": "LGPL-3",
