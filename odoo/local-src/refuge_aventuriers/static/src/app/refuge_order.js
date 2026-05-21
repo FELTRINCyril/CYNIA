@@ -1,6 +1,8 @@
 /** @odoo-module **/
 
-import { Component, onWillStart, useState } from "@odoo/owl";
+import { Component, onMounted, onWillStart, onWillUnmount, useEffect, useState } from "@odoo/owl";
+
+const MOBILE_ORDER_BREAKPOINT = 1024;
 import { refugeCreateOrder, refugeLoyaltyOptions, refugeMenuData } from "./refuge_api";
 
 const FREE_DRINK_POINTS = 200;
@@ -8,11 +10,47 @@ const FREE_DRINK_POINTS = 200;
 export class RefugeMenuList extends Component {
     static template = "refuge_aventuriers.RefugeMenuList";
     static props = ["categories", "cart", "addProduct", "removeProduct"];
+
+    setup() {
+        this.state = useState({
+            selectedCategoryIndex: 0,
+            isMobile: false,
+        });
+        this._onResize = () => this._updateMobile();
+        onMounted(() => {
+            this._updateMobile();
+            window.addEventListener("resize", this._onResize);
+        });
+        onWillUnmount(() => window.removeEventListener("resize", this._onResize));
+    }
+
+    _updateMobile() {
+        this.state.isMobile = window.innerWidth < MOBILE_ORDER_BREAKPOINT;
+    }
+
+    get displayCategories() {
+        const categories = this.props.categories || [];
+        if (!this.state.isMobile || !categories.length) {
+            return categories;
+        }
+        const index = Math.min(
+            Math.max(this.state.selectedCategoryIndex, 0),
+            categories.length - 1
+        );
+        const category = categories[index];
+        return category ? [category] : [];
+    }
+
+    onCategorySelect(ev) {
+        this.state.selectedCategoryIndex = Number(ev.target.value) || 0;
+    }
 }
 
 export class RefugeCartPanel extends Component {
     static template = "refuge_aventuriers.RefugeCartPanel";
     static props = [
+        "mobileSheet",
+        "onCloseCart",
         "cartItems",
         "subtotal",
         "discountAmount",
@@ -55,7 +93,16 @@ export class RefugeOrderPanel extends Component {
         customerName: { type: String, optional: true },
         customerNameReadonly: { type: Boolean, optional: true },
         loyaltyPoints: { type: Number, optional: true },
+        mobileOverlayOpen: { type: Boolean, optional: true },
     };
+
+    get showMobileCart() {
+        return (
+            this.state.isMobile &&
+            Boolean(this.props.token) &&
+            !this.props.mobileOverlayOpen
+        );
+    }
 
     setup() {
         this.state = useState({
@@ -76,8 +123,49 @@ export class RefugeOrderPanel extends Component {
             cartEligibleDrinks: [],
             selectedDiscount: "",
             freeUnitsByProduct: {},
+            cartSheetOpen: false,
+            isMobile: false,
+        });
+        this._onResize = () => this._updateMobile();
+        onMounted(() => {
+            this._updateMobile();
+            window.addEventListener("resize", this._onResize);
+        });
+        onWillUnmount(() => {
+            window.removeEventListener("resize", this._onResize);
+            document.body.classList.remove("rta-cart-sheet-open");
         });
         onWillStart(() => this.loadMenu());
+        useEffect(
+            () => {
+                if (this.props.mobileOverlayOpen) {
+                    this.closeCartSheet();
+                }
+            },
+            () => [this.props.mobileOverlayOpen]
+        );
+    }
+
+    _updateMobile() {
+        const wasMobile = this.state.isMobile;
+        this.state.isMobile = window.innerWidth < MOBILE_ORDER_BREAKPOINT;
+        if (wasMobile && !this.state.isMobile) {
+            this.state.cartSheetOpen = false;
+        }
+    }
+
+    get cartItemCount() {
+        return Object.values(this.state.cart).reduce((sum, qty) => sum + (Number(qty) || 0), 0);
+    }
+
+    openCartSheet() {
+        this.state.cartSheetOpen = true;
+        document.body.classList.add("rta-cart-sheet-open");
+    }
+
+    closeCartSheet() {
+        this.state.cartSheetOpen = false;
+        document.body.classList.remove("rta-cart-sheet-open");
     }
 
     async loadMenu() {
@@ -417,6 +505,7 @@ export class RefugeOrderPanel extends Component {
             this.state.cart = {};
             this.state.selectedDiscount = "";
             this.state.freeUnitsByProduct = {};
+            this.closeCartSheet();
             if (payload.loyalty_points !== undefined) {
                 this.state.loyaltyPoints = payload.loyalty_points;
                 this.state.loyaltyLoaded = true;

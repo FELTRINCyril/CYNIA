@@ -1,0 +1,220 @@
+@startuml refuge_modele_donnees
+!theme plain
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 10
+skinparam linetype polyline
+skinparam defaultFontName Arial
+skinparam ArrowColor #475569
+skinparam ArrowThickness 1.5
+
+skinparam entity {
+  BackgroundColor #E0F2FE
+  BorderColor #0284C7
+  FontColor #0C4A6E
+}
+' Couleur tables custom (vert) — aussi appliquée explicitement sur chaque entité <<custom>>
+skinparam entity<<custom>> {
+  BackgroundColor #D1FAE5
+  BorderColor #059669
+  FontColor #064E3B
+  BorderThickness 2
+}
+skinparam class<<ui>> {
+  BackgroundColor #EDE9FE
+  BorderColor #7C3AED
+  FontColor #4C1D95
+}
+
+title Modèle de données — Refuge des Aventuriers
+
+package "Établissement & ventes" #F8FAFC {
+
+' ═══════════════════════════════════════════
+' ÉTABLISSEMENT (pivot)
+' ═══════════════════════════════════════════
+entity "res.company\nSociété / Établissement" as res_company {
+  * id
+  --
+  name
+  refuge_opening_hours
+}
+
+' ═══════════════════════════════════════════
+' POINT DE VENTE
+' ═══════════════════════════════════════════
+entity "pos.config\nConfiguration caisse" as pos_config {
+  * id
+  --
+  name
+}
+
+entity "pos.session\nSession ouverte" as pos_session {
+  * id
+  --
+  config_id
+  state
+}
+
+entity "pos.order\nCommande" as pos_order {
+  * id
+  --
+  session_id
+  partner_id
+  refuge_table_id
+  refuge_preparation_state
+  refuge_source
+}
+
+entity "pos.order.line\nLigne de commande" as pos_order_line {
+  * id
+  --
+  order_id
+  product_id
+  qty
+}
+
+' ═══════════════════════════════════════════
+' CLIENT & FIDÉLITÉ
+' ═══════════════════════════════════════════
+entity "res.partner\nClient / fournisseur" as res_partner {
+  * id
+  --
+  name
+  refuge_loyalty_points
+}
+
+entity "loyalty.card\nCarte de fidélité" as loyalty_card {
+  * id
+  --
+  partner_id
+  points
+}
+
+' ═══════════════════════════════════════════
+' TABLE QR
+' ═══════════════════════════════════════════
+entity "refuge.table\nTable (QR code)" as refuge_table <<custom>> #D1FAE5 {
+  * id
+  --
+  name
+  token
+}
+
+' ═══════════════════════════════════════════
+' CATALOGUE & STOCK
+' ═══════════════════════════════════════════
+entity "product.template\nFiche produit menu" as product_template {
+  * id
+  --
+  name
+  refuge_menu_category
+}
+
+entity "product.product\nArticle vendu" as product_product {
+  * id
+  --
+  product_tmpl_id
+  list_price
+}
+
+entity "mrp.bom\nRecette cocktail" as mrp_bom {
+  * id
+  --
+  product_tmpl_id
+}
+
+entity "stock.move\nMouvement de stock" as stock_move {
+  * id
+  --
+  product_id
+  product_uom_qty
+}
+
+}
+
+package "Planning RH" #F0FDF4 {
+
+' ═══════════════════════════════════════════
+' PLANNING RH
+' ═══════════════════════════════════════════
+entity "hr.employee\nEmployé" as hr_employee {
+  * id
+  --
+  name
+  refuge_weekly_hours
+}
+
+entity "refuge.schedule.week\nSemaine de planning" as refuge_week <<custom>> #D1FAE5 {
+  * id
+  --
+  week_start
+  state
+}
+
+entity "refuge.schedule.shift\nCréneau horaire" as refuge_shift <<custom>> #D1FAE5 {
+  * id
+  --
+  week_id
+  employee_id
+  date
+}
+
+}
+
+package "Application OWL" #F5F3FF {
+
+' ═══════════════════════════════════════════
+' CENTRE DE CONTRÔLE (OWL)
+' ═══════════════════════════════════════════
+class "Centre de contrôle\nCuisine + Planning" as refuge_app <<ui>> #EDE9FE {
+  refuge_preparation_state
+  pending / preparing / ready
+}
+
+}
+
+' ─── Relations (flèches simples + cardinalités) ───
+
+res_company --> pos_config : « 1 , N »
+res_company --> hr_employee : « 1 , N »
+
+pos_config --> pos_session : « 1 , N »
+pos_session --> pos_order : « 1 , N »
+pos_order --> pos_order_line : « 1 , N »
+
+pos_order --> res_partner : « N , 0..1 »
+res_partner --> loyalty_card : « 1 , 0..1 »
+
+refuge_table --> pos_order : « 1 , N »
+pos_order_line --> product_product : « N , 1 »
+
+product_template --> product_product : « 1 , N »
+product_template --> mrp_bom : « 1 , 0..1 »
+product_product --> stock_move : « 1 , N »
+
+refuge_week --> refuge_shift : « 1 , N »
+refuge_shift --> hr_employee : « N , 1 »
+
+res_company ..> refuge_week : « 1 , N »\n(semaines du refuge)
+refuge_app ..> refuge_week : « planning »\n(génération / édition OWL)
+refuge_app ..> hr_employee : « équipe »\n(disponibilités RH)
+
+pos_order ..> refuge_app : « N » commandes\n(file cuisine)
+pos_order ..> stock_move : « 1 , N »\n(déstockage au paiement)
+
+legend right
+  |= Symbole |= Signification |
+  | <#E0F2FE> | Table Odoo native |
+  | <#D1FAE5> | Table ajoutée (refuge_aventuriers) |
+  | <#EDE9FE> | Application OWL (pas de table SQL) |
+  |= Cardinalité |= |
+  | **1 , N** | Un enregistrement côté gauche\npour plusieurs côté droit |
+  | **N , 1** | Plusieurs côté gauche\npour un seul côté droit |
+  | **N , 0..1** | Plusieurs côté gauche,\nlien optionnel côté droit |
+  | **1 , 0..1** | Un côté gauche,\nau plus un côté droit |
+  | **-->** | Relation (clé étrangère Odoo) |
+  | **..>** | Lecture / affichage (sans table liée) |
+endlegend
+
+@enduml

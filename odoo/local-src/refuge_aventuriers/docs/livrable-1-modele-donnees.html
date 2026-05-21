@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Modèle de données — Refuge des Aventuriers</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+      background: #fff;
+      color: #0f172a;
+      line-height: 1.5;
+    }
+    .page { max-width: 1200px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+    header { margin-bottom: 1.25rem; }
+    h1 { font-size: 1.55rem; font-weight: 700; letter-spacing: -0.02em; }
+    .subtitle { color: #64748b; font-size: 0.9rem; margin-top: 0.25rem; }
+    .legend {
+      display: flex; flex-wrap: wrap; gap: 1rem;
+      margin-top: 0.85rem; font-size: 0.78rem; font-weight: 600;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
+    .dot { width: 10px; height: 10px; border-radius: 3px; }
+    .dot.n { background: #0ea5e9; }
+    .dot.c { background: #10b981; }
+    .dot.ui { background: #8b5cf6; }
+
+    .diagram {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 1.25rem 0.5rem;
+      margin: 1.25rem 0 2rem;
+      overflow-x: auto;
+    }
+    .mermaid { display: flex; justify-content: center; min-width: 900px; }
+
+    h2 { font-size: 1rem; font-weight: 600; margin-bottom: 0.65rem; }
+
+    .example {
+      background: #f1f5f9;
+      border-radius: 12px;
+      padding: 1rem 1.2rem;
+      border-left: 4px solid #6366f1;
+      font-size: 0.88rem;
+      color: #475569;
+    }
+    .example strong { color: #0f172a; }
+    .example ol { margin: 0.6rem 0 0 1.1rem; }
+    .example li { margin-bottom: 0.35rem; }
+
+    footer { text-align: center; font-size: 0.72rem; color: #94a3b8; margin-top: 1.5rem; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <h1>Modèle de données — Refuge des Aventuriers</h1>
+      <p class="subtitle">Tables principales et liens métier (POS, clients, cuisine, catalogue, planning)</p>
+      <div class="legend">
+        <span><span class="dot n"></span> Table Odoo native</span>
+        <span><span class="dot c"></span> Table ajoutée par le module</span>
+        <span><span class="dot ui"></span> Application OWL (pas une table SQL)</span>
+      </div>
+    </header>
+
+    <div class="diagram">
+      <pre class="mermaid">
+flowchart TB
+    subgraph POS["Point de vente"]
+        direction TB
+        pos_config["pos.config<br/><i>Configuration caisse</i>"]
+        pos_session["pos.session<br/><i>Session ouverte</i>"]
+        pos_order["pos.order<br/><i>Commande + refuge_preparation_state</i>"]
+        pos_line["pos.order.line<br/><i>Lignes articles</i>"]
+
+        pos_config -->|"1 config · N sessions"| pos_session
+        pos_session -->|"1 session · N commandes"| pos_order
+        pos_order -->|"1 commande · N lignes"| pos_line
+    end
+
+    subgraph CLIENT["Client &amp; fidélité"]
+        direction TB
+        res_partner["res.partner<br/><i>Client / fournisseur</i>"]
+        loyalty_card["loyalty.card<br/><i>Carte points</i>"]
+        loyalty_program["loyalty.program<br/><i>Programme fidélité</i>"]
+
+        res_partner -->|"1 client · 1 carte"| loyalty_card
+        loyalty_card -->|"N cartes · 1 programme"| loyalty_program
+    end
+
+    subgraph TABLE["Tables &amp; commande QR"]
+        direction LR
+        refuge_table["refuge.table<br/><i>Table QR token</i>"]
+        restaurant_table["restaurant.table<br/><i>Plan de salle POS</i>"]
+        refuge_table -->|"liée à"| restaurant_table
+    end
+
+    subgraph CUISINE["Suivi cuisine — app OWL"]
+        refuge_app["Centre de contrôle<br/><i>Vue employés · file cuisine</i>"]
+    end
+
+    subgraph CATALOGUE["Catalogue &amp; stock"]
+        direction TB
+        product_template["product.template<br/><i>Fiche produit menu</i>"]
+        product_product["product.product<br/><i>Article vendu</i>"]
+        mrp_bom["mrp.bom<br/><i>Recette cocktail</i>"]
+        stock_move["stock.move<br/><i>Mouvement stock</i>"]
+
+        product_template -->|"1 fiche · N variantes"| product_product
+        product_template -->|"1 produit · 1 recette"| mrp_bom
+        product_product -->|"vente → sortie stock"| stock_move
+    end
+
+    subgraph RH["Planning employés"]
+        direction TB
+        hr_employee["hr.employee<br/><i>Employé</i>"]
+        refuge_week["refuge.schedule.week<br/><i>Semaine planning</i>"]
+        refuge_shift["refuge.schedule.shift<br/><i>Créneau horaire</i>"]
+
+        refuge_week -->|"1 semaine · N créneaux"| refuge_shift
+        refuge_shift -->|"N créneaux · 1 employé"| hr_employee
+    end
+
+    pos_order -->|"partner_id · N→1"| res_partner
+    pos_order -->|"utilise points"| loyalty_card
+    refuge_table -->|"refuge_table_id"| pos_order
+    pos_order -->|"table_id"| restaurant_table
+    pos_line -->|"product_id · N→1"| product_product
+    pos_order -->|"refuge_preparation_state<br/>pending → preparing → ready"| refuge_app
+    mrp_bom -.->|"composants"| product_product
+
+    classDef native fill:#e0f2fe,stroke:#0284c7,stroke-width:2px,color:#0c4a6e
+    classDef custom fill:#d1fae5,stroke:#059669,stroke-width:2px,color:#064e3b
+    classDef ui fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95
+
+    class pos_config,pos_session,pos_order,pos_line,res_partner,loyalty_card,loyalty_program,restaurant_table,product_template,product_product,mrp_bom,stock_move,hr_employee native
+    class refuge_table,refuge_week,refuge_shift custom
+    class refuge_app ui
+      </pre>
+    </div>
+
+    <section>
+      <h2>Exemple — De la table QR à la cuisine</h2>
+      <div class="example">
+        <p><strong>Marie</strong> scanne le QR de la <strong>table 5</strong> et commande 2 bières.</p>
+        <ol>
+          <li><strong>refuge.table</strong> (table 5) identifie la commande à table.</li>
+          <li><strong>res.partner</strong> (Marie) + <strong>loyalty.card</strong> si elle utilise des points.</li>
+          <li><strong>pos.session</strong> de la caisse « Refuge des Aventuriers » reçoit un <strong>pos.order</strong> brouillon (<code>refuge_source = table</code>).</li>
+          <li><strong>pos.order.line</strong> × 2 pointent vers <strong>product.product</strong> (les bières).</li>
+          <li><code>refuge_preparation_state</code> sur <strong>pos.order</strong> = <em>pending</em> → visible dans le <strong>centre de contrôle</strong> (employés cuisine).</li>
+          <li>L’employé passe la commande en <em>preparing</em> puis <em>ready</em> ; paiement en <strong>pos.config</strong> / caisse → <strong>stock.move</strong> (ingrédients si cocktail).</li>
+        </ol>
+      </div>
+    </section>
+
+    <footer>refuge_aventuriers · Odoo 17 · Imprimer → PDF pour rendu haute résolution</footer>
+  </div>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: "base",
+      themeVariables: {
+        fontFamily: "Plus Jakarta Sans, sans-serif",
+        fontSize: "13px",
+        primaryColor: "#e0f2fe",
+        primaryTextColor: "#0f172a",
+        primaryBorderColor: "#0284c7",
+        lineColor: "#6366f1",
+        secondaryColor: "#d1fae5",
+        tertiaryColor: "#f8fafc",
+        edgeLabelBackground: "#ffffff",
+      },
+      flowchart: {
+        htmlLabels: true,
+        curve: "basis",
+        padding: 28,
+        nodeSpacing: 50,
+        rankSpacing: 55,
+      },
+    });
+  </script>
+</body>
+</html>

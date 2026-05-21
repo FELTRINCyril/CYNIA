@@ -2,7 +2,20 @@
 <templates xml:space="preserve">
     <t t-name="refuge_aventuriers.RefugeMenuList" owl="1">
         <div class="rta-menu">
-            <section class="rta-category" t-foreach="props.categories" t-as="category" t-key="category.name">
+            <div t-if="state.isMobile and props.categories.length" class="rta-category-picker">
+                <label class="rta-field__label" for="rta-category-select">Categorie</label>
+                <select id="rta-category-select"
+                        class="rta-field__input rta-category-picker__select"
+                        t-att-value="state.selectedCategoryIndex"
+                        t-on-change="(ev) => this.onCategorySelect(ev)">
+                    <option t-foreach="props.categories"
+                            t-as="cat"
+                            t-key="cat.name"
+                            t-att-value="cat_index"
+                            t-esc="cat.name"/>
+                </select>
+            </div>
+            <section class="rta-category" t-foreach="displayCategories" t-as="category" t-key="category.name">
                 <h2 class="rta-category__title" t-esc="category.name"/>
                 <div class="rta-products">
                     <article class="rta-product" t-foreach="category.products" t-as="product" t-key="product.id">
@@ -25,8 +38,12 @@
     </t>
 
     <t t-name="refuge_aventuriers.RefugeCartPanel" owl="1">
-        <aside class="rta-cart">
-            <h2 class="rta-cart__title">Votre commande</h2>
+        <aside t-att-class="props.mobileSheet ? 'rta-cart rta-cart--sheet' : 'rta-cart'">
+            <header t-if="props.mobileSheet" class="rta-cart__sheet-head">
+                <h2 class="rta-cart__title">Votre commande</h2>
+                <button type="button" class="rta-cart__sheet-close" aria-label="Fermer le panier" t-on-click="() => props.onCloseCart()">×</button>
+            </header>
+            <h2 t-else="" class="rta-cart__title">Votre commande</h2>
             <p t-if="!props.cartItems.length" class="rta-cart__empty">Ajoutez des produits pour commencer.</p>
             <ul t-else="" class="rta-cart__items" role="list">
                 <li t-foreach="props.cartItems" t-as="item" t-key="item.id" class="rta-cart__item">
@@ -138,7 +155,7 @@
     </t>
 
     <t t-name="refuge_aventuriers.RefugeOrderPanel" owl="1">
-        <div class="rfcc-order-panel">
+        <div t-att-class="state.isMobile and state.cartSheetOpen ? 'rfcc-order-panel rfcc-order-panel--cart-open' : 'rfcc-order-panel'">
             <div t-if="!props.token" class="rfcc-empty">Selectionnez une table pour commander.</div>
             <div t-elif="state.loading" class="rfcc-loading">
                 <div class="rfcc-spinner"/>
@@ -149,46 +166,92 @@
                 <strong>Commande <t t-esc="state.successOrderName"/> envoyee</strong>
                 <p class="mb-0 mt-1">Votre commande est partie au bar.</p>
             </div>
-            <div t-else="" class="rta-layout">
-                <RefugeMenuList
-                    categories="state.categories"
-                    cart="state.cart"
-                    addProduct.bind="addProduct"
-                    removeProduct.bind="removeProduct"
-                />
-                <RefugeCartPanel
-                    cartItems="cartItems"
-                    subtotal="subtotal"
-                    discountAmount="discountAmount"
-                    freeDrinkAmount="freeDrinkAmount"
-                    total="total"
-                    customerName="state.customerName"
-                    customerNameReadonly="props.customerNameReadonly"
-                    note="state.note"
-                    hasLoyalty="hasLoyalty"
-                    displayLoyaltyPoints="displayLoyaltyPoints"
-                    pointsSpent="pointsSpent"
-                    loyaltyLoading="state.loyaltyLoading"
-                    discountOptions="state.discountOptions"
-                    selectedDiscount="state.selectedDiscount"
-                    loyaltyHint="loyaltyHint"
-                    setCustomerName.bind="setCustomerName"
-                    setNote.bind="setNote"
-                    toggleDiscount.bind="toggleDiscount"
-                    showLoyaltyStepperForLine.bind="showLoyaltyStepperForLine"
-                    subFreeUnit.bind="subFreeUnit"
-                    canSubFree.bind="canSubFree"
-                    isProductFree.bind="isProductFree"
-                    isEligibleInCart.bind="isEligibleInCart"
-                    canAddMoreFree.bind="canAddMoreFree"
-                    addFreeUnit.bind="addFreeUnit"
-                    freeLoyaltyPointsOnLine.bind="freeLoyaltyPointsOnLine"
-                    isDiscountDisabled.bind="isDiscountDisabled"
-                    freeUnitsForProduct.bind="freeUnitsForProduct"
-                    submitting="state.submitting"
-                    submitOrder.bind="submitOrder"
-                />
-            </div>
+            <t t-else="">
+                <div t-att-class="state.isMobile ? 'rta-layout rta-layout--mobile-menu' : 'rta-layout'">
+                    <RefugeMenuList
+                        categories="state.categories"
+                        cart="state.cart"
+                        addProduct.bind="addProduct"
+                        removeProduct.bind="removeProduct"
+                    />
+                    <RefugeCartPanel t-if="!state.isMobile"
+                        cartItems="cartItems"
+                        subtotal="subtotal"
+                        discountAmount="discountAmount"
+                        freeDrinkAmount="freeDrinkAmount"
+                        total="total"
+                        customerName="state.customerName"
+                        customerNameReadonly="props.customerNameReadonly"
+                        note="state.note"
+                        hasLoyalty="hasLoyalty"
+                        displayLoyaltyPoints="displayLoyaltyPoints"
+                        pointsSpent="pointsSpent"
+                        loyaltyLoading="state.loyaltyLoading"
+                        discountOptions="state.discountOptions"
+                        selectedDiscount="state.selectedDiscount"
+                        loyaltyHint="loyaltyHint"
+                        setCustomerName.bind="setCustomerName"
+                        setNote.bind="setNote"
+                        toggleDiscount.bind="toggleDiscount"
+                        showLoyaltyStepperForLine.bind="showLoyaltyStepperForLine"
+                        subFreeUnit.bind="subFreeUnit"
+                        canSubFree.bind="canSubFree"
+                        isProductFree.bind="isProductFree"
+                        isEligibleInCart.bind="isEligibleInCart"
+                        canAddMoreFree.bind="canAddMoreFree"
+                        addFreeUnit.bind="addFreeUnit"
+                        freeLoyaltyPointsOnLine.bind="freeLoyaltyPointsOnLine"
+                        isDiscountDisabled.bind="isDiscountDisabled"
+                        freeUnitsForProduct.bind="freeUnitsForProduct"
+                        submitting="state.submitting"
+                        submitOrder.bind="submitOrder"
+                    />
+                </div>
+                <t t-if="showMobileCart">
+                    <div t-if="state.cartSheetOpen" class="rta-cart-backdrop" t-on-click="() => this.closeCartSheet()"/>
+                    <div class="rta-cart-bar">
+                        <button type="button" class="rta-cart-bar__toggle" t-on-click.stop="() => this.openCartSheet()">
+                            <span class="rta-cart-bar__label">Voir le panier</span>
+                            <span class="rta-cart-bar__count" t-esc="cartItemCount + ' article' + (cartItemCount > 1 ? 's' : '')"/>
+                            <strong class="rta-cart-bar__total" t-esc="total.toFixed(2) + ' €'"/>
+                        </button>
+                    </div>
+                    <RefugeCartPanel t-if="state.cartSheetOpen"
+                        mobileSheet="true"
+                        onCloseCart.bind="closeCartSheet"
+                        cartItems="cartItems"
+                        subtotal="subtotal"
+                        discountAmount="discountAmount"
+                        freeDrinkAmount="freeDrinkAmount"
+                        total="total"
+                        customerName="state.customerName"
+                        customerNameReadonly="props.customerNameReadonly"
+                        note="state.note"
+                        hasLoyalty="hasLoyalty"
+                        displayLoyaltyPoints="displayLoyaltyPoints"
+                        pointsSpent="pointsSpent"
+                        loyaltyLoading="state.loyaltyLoading"
+                        discountOptions="state.discountOptions"
+                        selectedDiscount="state.selectedDiscount"
+                        loyaltyHint="loyaltyHint"
+                        setCustomerName.bind="setCustomerName"
+                        setNote.bind="setNote"
+                        toggleDiscount.bind="toggleDiscount"
+                        showLoyaltyStepperForLine.bind="showLoyaltyStepperForLine"
+                        subFreeUnit.bind="subFreeUnit"
+                        canSubFree.bind="canSubFree"
+                        isProductFree.bind="isProductFree"
+                        isEligibleInCart.bind="isEligibleInCart"
+                        canAddMoreFree.bind="canAddMoreFree"
+                        addFreeUnit.bind="addFreeUnit"
+                        freeLoyaltyPointsOnLine.bind="freeLoyaltyPointsOnLine"
+                        isDiscountDisabled.bind="isDiscountDisabled"
+                        freeUnitsForProduct.bind="freeUnitsForProduct"
+                        submitting="state.submitting"
+                        submitOrder.bind="submitOrder"
+                    />
+                </t>
+            </t>
         </div>
     </t>
 </templates>

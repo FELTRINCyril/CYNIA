@@ -24,6 +24,9 @@
     --rfcc-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
     --rfcc-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.08);
     --rfcc-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    /* hauteur barre nav mobile (padding + icone + libelle) */
+    --rfcc-mobile-nav-h: 3.15rem;
+    --rfcc-cart-bar-h: 2.85rem;
 
     background: var(--rfcc-bg);
     color: var(--rfcc-ink);
@@ -1775,6 +1778,95 @@
     padding: 0;
 }
 
+.rfcc-team-cards {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.75rem;
+}
+
+.rfcc-team-card {
+    background: var(--rfcc-surface);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius);
+    padding: 0.85rem 1rem;
+}
+
+.rfcc-team-card__head {
+    align-items: flex-start;
+    display: flex;
+    gap: 0.75rem;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+
+    strong {
+        display: block;
+        font-size: 0.9375rem;
+    }
+
+    p {
+        margin: 0.15rem 0 0;
+    }
+}
+
+.rfcc-team-card__pref,
+.rfcc-team-card__contact {
+    font-size: 0.8125rem;
+    margin: 0 0 0.65rem;
+}
+
+.rfcc-team-card__days {
+    display: grid;
+    gap: 0.45rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rfcc-team-day {
+    align-items: center;
+    background: var(--rfcc-surface-2);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius-sm);
+    cursor: pointer;
+    display: flex;
+    font-family: inherit;
+    gap: 0.5rem;
+    justify-content: space-between;
+    padding: 0.55rem 0.65rem;
+    text-align: left;
+    width: 100%;
+
+    &:disabled {
+        cursor: default;
+        opacity: 0.85;
+    }
+
+    &[data-tone="available"] {
+        background: #ecfdf5;
+        border-color: #a7f3d0;
+    }
+
+    &[data-tone="on_request"] {
+        background: #fffbeb;
+        border-color: #fde68a;
+    }
+
+    &[data-tone="unavailable"] {
+        background: #f3f4f6;
+        border-color: #e5e7eb;
+    }
+}
+
+.rfcc-team-day__label {
+    color: var(--rfcc-muted);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.rfcc-team-day__badge {
+    font-size: 0.875rem;
+    font-weight: 700;
+}
+
 .rfcc-team-table {
     min-width: 900px;
 
@@ -1911,6 +2003,340 @@
     &--avail {
         box-shadow: inset 0 0 0 2px #ef4444;
     }
+}
+
+// ─── Planning mobile (agenda jour) ───────────────────────────────────────────
+
+.rfcc-mcal {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding-bottom: 5.5rem;
+}
+
+.rfcc-mcal__header {
+    align-items: center;
+    background: var(--rfcc-surface);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius);
+    display: grid;
+    gap: 0.5rem;
+    grid-template-columns: 2.5rem 1fr 2.5rem;
+    padding: 0.75rem;
+}
+
+.rfcc-mcal__nav {
+    align-items: center;
+    background: var(--rfcc-surface-2);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius-sm);
+    color: var(--rfcc-ink);
+    cursor: pointer;
+    display: flex;
+    font-size: 0.875rem;
+    height: 2.5rem;
+    justify-content: center;
+    width: 2.5rem;
+}
+
+.rfcc-mcal__week {
+    min-width: 0;
+    text-align: center;
+
+    strong {
+        display: block;
+        font-size: 0.875rem;
+        font-weight: 600;
+        line-height: 1.3;
+    }
+
+    .rfcc-eyebrow {
+        margin-bottom: 0.15rem;
+    }
+}
+
+.rfcc-mcal__today {
+    background: transparent;
+    border: none;
+    color: var(--rfcc-accent);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    margin-top: 0.25rem;
+    padding: 0;
+    text-decoration: underline;
+}
+
+.rfcc-mcal__strip {
+    -webkit-overflow-scrolling: touch;
+    display: grid;
+    gap: 0.35rem;
+    grid-template-columns: repeat(7, minmax(2.5rem, 1fr));
+    overflow-x: auto;
+    padding-bottom: 0.1rem;
+}
+
+.rfcc-mcal-day {
+    align-items: center;
+    background: var(--rfcc-surface);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius-sm);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    font-family: inherit;
+    gap: 0.15rem;
+    min-height: 4.25rem;
+    padding: 0.4rem 0.25rem;
+    position: relative;
+
+    &.is-active {
+        background: var(--rfcc-primary);
+        border-color: var(--rfcc-primary);
+        color: #fff;
+
+        .rfcc-mcal-day__dow,
+        .rfcc-mcal-day__num {
+            color: #fff;
+        }
+
+        .rfcc-mcal-day__badge {
+            background: #fff;
+            color: var(--rfcc-primary);
+        }
+    }
+
+    &.is-today:not(.is-active) {
+        border-color: var(--rfcc-accent);
+        box-shadow: inset 0 0 0 1px var(--rfcc-accent-soft);
+    }
+
+    &.is-closed {
+        opacity: 0.45;
+    }
+}
+
+.rfcc-mcal-day__dow {
+    color: var(--rfcc-subtle);
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.rfcc-mcal-day__num {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.rfcc-mcal-day__badge {
+    background: var(--rfcc-accent-soft);
+    border-radius: 999px;
+    color: var(--rfcc-accent);
+    font-size: 0.625rem;
+    font-weight: 700;
+    line-height: 1;
+    min-width: 1.1rem;
+    padding: 0.1rem 0.3rem;
+}
+
+.rfcc-mcal__dayhead {
+    align-items: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+
+    h2 {
+        font-size: 1.125rem;
+        font-weight: 600;
+        line-height: 1.25;
+        margin: 0;
+    }
+}
+
+.rfcc-mcal__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.rfcc-mcal-chip {
+    background: var(--rfcc-surface-2);
+    border: 1px solid var(--rfcc-border);
+    border-radius: 999px;
+    color: var(--rfcc-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.25rem 0.65rem;
+
+    &--warn {
+        background: #fef2f2;
+        border-color: #fecaca;
+        color: #b91c1c;
+    }
+}
+
+.rfcc-mcal__timeline {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.rfcc-mcal-item {
+    align-items: center;
+    background: var(--rfcc-surface);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius);
+    box-shadow: var(--rfcc-shadow);
+    cursor: pointer;
+    display: grid;
+    font-family: inherit;
+    gap: 0.65rem;
+    grid-template-columns: 4.5rem 1fr auto;
+    padding: 0.85rem 0.9rem;
+    text-align: left;
+    width: 100%;
+
+    &:disabled {
+        cursor: not-allowed;
+        opacity: 0.6;
+    }
+
+    &--hole {
+        background: #fffbeb;
+        border-color: #fde68a;
+
+        .rfcc-mcal-item__time {
+            color: #b45309;
+        }
+
+        .rfcc-mcal-item__body strong {
+            color: #92400e;
+        }
+    }
+
+    &--shift {
+        border-left-width: 4px;
+        color: var(--rfcc-ink);
+
+        &.rfcc-mcal-item--blue { border-left-color: #2563eb; }
+        &.rfcc-mcal-item--green { border-left-color: #059669; }
+        &.rfcc-mcal-item--orange { border-left-color: #d97706; }
+        &.rfcc-mcal-item--purple { border-left-color: #7c3aed; }
+        &.rfcc-mcal-item--teal { border-left-color: #0d9488; }
+
+        &.rfcc-mcal-item--mine {
+            background: #eff6ff;
+        }
+
+        &.rfcc-mcal-item--warn {
+            background: #fffbeb;
+            border-left-color: #f59e0b;
+        }
+
+        &.rfcc-mcal-item--alert {
+            background: #fef2f2;
+            border-left-color: #ef4444;
+        }
+    }
+}
+
+.rfcc-mcal-item__time {
+    color: var(--rfcc-primary);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.rfcc-mcal-item__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+
+    strong {
+        font-size: 0.9375rem;
+        font-weight: 600;
+    }
+
+    span {
+        color: var(--rfcc-muted);
+        font-size: 0.8125rem;
+    }
+}
+
+.rfcc-mcal-item__hint {
+    color: var(--rfcc-warning) !important;
+    font-size: 0.75rem !important;
+}
+
+.rfcc-mcal-item__action {
+    color: var(--rfcc-subtle);
+    font-size: 0.875rem;
+}
+
+.rfcc-mcal-empty {
+    align-items: center;
+    background: var(--rfcc-surface);
+    border: 1px dashed var(--rfcc-border);
+    border-radius: var(--rfcc-radius);
+    color: var(--rfcc-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 2rem 1rem;
+    text-align: center;
+
+    .fa {
+        color: var(--rfcc-subtle);
+        font-size: 1.75rem;
+    }
+
+    p {
+        font-size: 0.9375rem;
+        font-weight: 600;
+        margin: 0;
+    }
+}
+
+.rfcc-mcal__footer {
+    position: relative;
+}
+
+.rfcc-mcal__footer-actions {
+    display: flex;
+    justify-content: center;
+}
+
+.rfcc-toolbar-menu--mcal {
+    background: var(--rfcc-surface);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius-sm);
+    box-shadow: var(--rfcc-shadow-md);
+    display: grid;
+    gap: 0.35rem;
+    margin-top: 0.5rem;
+    padding: 0.5rem;
+}
+
+.rfcc-mcal-fab {
+    align-items: center;
+    background: var(--rfcc-primary);
+    border: none;
+    border-radius: 999px;
+    bottom: calc(var(--rfcc-mobile-nav-h, 3.15rem) + 0.75rem + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    font-size: 1.25rem;
+    height: 3.25rem;
+    justify-content: center;
+    position: fixed;
+    right: 1rem;
+    width: 3.25rem;
+    z-index: 56;
 }
 
 .rfcc-calendar-scroll {
@@ -2325,6 +2751,67 @@
     display: flex;
 }
 
+.rfcc-topbar__burger {
+    align-items: center;
+    background: var(--rfcc-surface);
+    border: 1px solid var(--rfcc-border);
+    border-radius: var(--rfcc-radius-sm);
+    cursor: pointer;
+    display: none;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: 4px;
+    height: 40px;
+    justify-content: center;
+    padding: 0;
+    width: 40px;
+}
+
+.rfcc-topbar__burger-bar {
+    background: var(--rfcc-ink);
+    border-radius: 1px;
+    display: block;
+    height: 2px;
+    width: 18px;
+}
+
+.rfcc-drawer-backdrop {
+    background: rgba(15, 23, 42, 0.45);
+    display: none;
+    inset: 0;
+    position: fixed;
+    z-index: 90;
+}
+
+.rfcc-calendar-day-nav {
+    align-items: center;
+    display: none;
+    gap: 0.5rem;
+    justify-content: space-between;
+    margin-bottom: 0.75rem;
+}
+
+.rfcc-calendar-day-nav__center {
+    align-items: center;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+    text-align: center;
+
+    strong {
+        font-size: 0.9375rem;
+        font-weight: 600;
+    }
+}
+
+.rfcc-calendar-day-nav__select {
+    font-size: 0.8125rem;
+    max-width: 100%;
+    width: 100%;
+}
+
 .rfcc-mobile-auth {
     align-items: flex-end;
     background: rgba(15, 23, 42, 0.45);
@@ -2378,7 +2865,17 @@
 
 @media (max-width: 1023px) {
     .rfcc-sidebar {
-        display: none;
+        box-shadow: var(--rfcc-shadow-md);
+        display: flex;
+        pointer-events: none;
+        transform: translateX(-105%);
+        transition: transform 0.22s ease;
+        z-index: 100;
+    }
+
+    .rfcc-sidebar--drawer-open {
+        pointer-events: auto;
+        transform: translateX(0);
     }
 
     .rfcc-main {
@@ -2390,6 +2887,27 @@
         display: flex;
         gap: 0.75rem;
         justify-content: space-between;
+    }
+
+    .rfcc-topbar__burger {
+        display: inline-flex;
+    }
+
+    .rfcc-topbar__title {
+        min-width: 0;
+
+        h1 {
+            font-size: 1rem;
+        }
+
+        p {
+            display: none;
+        }
+
+        .rfcc-topbar__page {
+            display: block;
+            font-size: 0.75rem;
+        }
     }
 
     .rfcc-topbar__account--mobile {
@@ -2414,6 +2932,28 @@
         padding-bottom: 5rem;
     }
 
+    .rfcc-section__head {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .rfcc-segment {
+        -webkit-overflow-scrolling: touch;
+        flex-wrap: nowrap;
+        max-width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
+
+        &::-webkit-scrollbar {
+            display: none;
+        }
+    }
+
+    .rfcc-segment__btn {
+        flex-shrink: 0;
+    }
+
     .rfcc-overview__layout {
         grid-template-columns: 1fr;
     }
@@ -2423,6 +2963,7 @@
     }
 
     .rfcc-planning .rfcc-toolbar {
+        flex-wrap: wrap;
         gap: 0.35rem;
     }
 
@@ -2432,9 +2973,30 @@
         width: 100%;
     }
 
-    .rfcc-calendar__event {
-        font-size: 0.625rem;
-        padding: 0.2rem 0.3rem;
+    .rfcc-panel--toolbar .rfcc-toolbar {
+        width: 100%;
+    }
+
+    .rfcc-planning-legend {
+        flex-direction: column;
+        gap: 0.35rem;
+    }
+
+    .rfcc-team-card__days {
+        grid-template-columns: 1fr;
+    }
+
+    .rfcc-modal {
+        border-radius: var(--rfcc-radius) var(--rfcc-radius) 0 0;
+        bottom: 0;
+        left: 0;
+        margin: 0;
+        max-height: 92vh;
+        position: fixed;
+        right: 0;
+        top: auto;
+        transform: none;
+        width: 100%;
     }
 }
 
@@ -2483,4 +3045,46 @@
         flex-direction: column;
     }
 
+    .rfcc-card__foot--order .rfcc-card__actions {
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        justify-content: flex-start;
+    }
+
+    .rfcc-card__foot--order .rfcc-btn {
+        flex: 1 1 calc(50% - 0.2rem);
+        min-width: 7rem;
+    }
+
+    .rfcc-mobile-nav__item {
+        font-size: 0.6rem;
+        min-width: 3.25rem;
+        padding: 0.35rem 0.4rem;
+    }
+
+    .rfcc-metrics {
+        grid-template-columns: 1fr 1fr;
+    }
+
+}
+
+@media (min-width: 1024px) {
+    .rfcc-drawer-backdrop {
+        display: none !important;
+    }
+
+    .rfcc-sidebar {
+        transform: none;
+    }
+
+    .rfcc-topbar__burger {
+        display: none !important;
+    }
+}
+
+@media (max-width: 1023px) {
+    .rfcc-order-panel--cart-open {
+        position: relative;
+        z-index: auto;
+    }
 }

@@ -9,7 +9,9 @@
                 </div>
             </div>
 
-            <aside class="rfcc-sidebar" aria-label="Navigation">
+            <div t-if="state.mobileDrawerOpen" class="rfcc-drawer-backdrop" t-on-click="() => this.closeMobileDrawer()" role="presentation"/>
+
+            <aside t-att-class="state.mobileDrawerOpen ? 'rfcc-sidebar rfcc-sidebar--drawer-open' : 'rfcc-sidebar'" aria-label="Navigation">
                 <div t-if="isLoggedIn" class="rfcc-sidebar__user-wrap">
                     <button type="button"
                             class="rfcc-user-trigger"
@@ -78,6 +80,14 @@
                         <i class="fa" t-att-class="'fa ' + tab.icon"/>
                         <span t-esc="tab.label"/>
                     </button>
+                    <button t-if="showUserProfileMenu"
+                            type="button"
+                            class="rfcc-sidebar__link"
+                            t-att-class="state.tab === 'profile' ? 'rfcc-sidebar__link is-active' : 'rfcc-sidebar__link'"
+                            t-on-click="() => this.goToUserProfile()">
+                        <i class="fa fa-user"/>
+                        <span>Mon profil</span>
+                    </button>
                 </nav>
                 <div class="rfcc-sidebar__footer">
                     <button type="button" class="rfcc-btn rfcc-btn--primary rfcc-btn--block" t-on-click="() => this.refresh()">
@@ -89,6 +99,15 @@
 
             <div class="rfcc-main">
                 <header class="rfcc-topbar">
+                    <button type="button"
+                            class="rfcc-topbar__burger"
+                            aria-label="Ouvrir le menu"
+                            t-att-aria-expanded="state.mobileDrawerOpen ? 'true' : 'false'"
+                            t-on-click.stop="() => this.toggleMobileDrawer()">
+                        <span class="rfcc-topbar__burger-bar"/>
+                        <span class="rfcc-topbar__burger-bar"/>
+                        <span class="rfcc-topbar__burger-bar"/>
+                    </button>
                     <div class="rfcc-topbar__title">
                         <h1>Refuge des Aventuriers</h1>
                         <p>Centre d'exploitation — bar, salle, stocks et planning</p>
@@ -188,6 +207,7 @@
                             customerName="orderCustomerName"
                             customerNameReadonly="isClientLoggedIn"
                             loyaltyPoints="sessionProfile ? sessionProfile.points : 0"
+                            mobileOverlayOpen="state.mobileAuthOpen or state.mobileDrawerOpen"
                         />
                     </section>
 
@@ -778,7 +798,37 @@
                                 </div>
                             </div>
                             <article class="rfcc-panel rfcc-team-board">
-                                <div class="rfcc-table-wrap">
+                                <div t-if="state.isMobileViewport" class="rfcc-team-cards">
+                                    <article t-foreach="state.payload.employees" t-as="employee" t-key="'card-' + employee.id" class="rfcc-team-card">
+                                        <header class="rfcc-team-card__head">
+                                            <div>
+                                                <strong t-esc="employee.name"/>
+                                                <p class="rfcc-muted" t-esc="employee.job_label || 'Equipe'"/>
+                                            </div>
+                                            <span class="rfcc-badge" t-esc="employee.shift_hours.toFixed(1) + ' / ' + employee.weekly_hours.toFixed(1) + ' h'"/>
+                                        </header>
+                                        <p class="rfcc-team-card__pref" t-if="employee.preferred_hours">
+                                            <span class="rfcc-muted">Preference</span>
+                                            <t t-esc="employee.preferred_hours"/>
+                                        </p>
+                                        <p class="rfcc-muted rfcc-team-card__contact" t-if="employee.email" t-esc="employee.email"/>
+                                        <div class="rfcc-team-card__days">
+                                            <button t-foreach="teamWeekdays"
+                                                    t-as="weekday"
+                                                    t-key="'card-day-' + weekday"
+                                                    type="button"
+                                                    class="rfcc-team-day"
+                                                    t-att-data-tone="availabilityTone(employee, weekday)"
+                                                    t-att-title="weekdayFullLabel(weekday) + ' : ' + availabilityFullLabel(employee, weekday)"
+                                                    t-att-disabled="!canEditTeam"
+                                                    t-on-click="() => this.cycleAvailability(employee, weekday)">
+                                                <span class="rfcc-team-day__label" t-esc="weekdayLabel(weekday)"/>
+                                                <span class="rfcc-team-day__badge" t-esc="availabilityBadge(employee, weekday)"/>
+                                            </button>
+                                        </div>
+                                    </article>
+                                </div>
+                                <div t-else="" class="rfcc-table-wrap">
                                     <table class="rfcc-data-table rfcc-team-table">
                                         <thead>
                                             <tr>
@@ -822,7 +872,7 @@
                         </section>
 
                         <section t-if="state.tab === 'calendar'" class="rfcc-section rfcc-planning rfcc-planning-layout">
-                            <article class="rfcc-panel rfcc-panel--toolbar">
+                            <article t-if="!calendarUsesDayView" class="rfcc-panel rfcc-panel--toolbar">
                                 <div>
                                     <span class="rfcc-eyebrow">Agenda</span>
                                     <h2 t-esc="calendarWeekLabel"/>
@@ -890,7 +940,118 @@
                                 </div>
                             </article>
 
-                            <article class="rfcc-panel rfcc-panel--calendar">
+                            <div t-if="calendarUsesDayView" class="rfcc-mcal">
+                                <header class="rfcc-mcal__header">
+                                    <button type="button" class="rfcc-mcal__nav" aria-label="Semaine precedente" t-on-click="() => this.moveWeek(-1)">
+                                        <i class="fa fa-chevron-left"/>
+                                    </button>
+                                    <div class="rfcc-mcal__week">
+                                        <span class="rfcc-eyebrow">Planning</span>
+                                        <strong t-esc="calendarWeekLabel"/>
+                                        <button type="button" class="rfcc-mcal__today" t-on-click="() => this.goToTodayDay()">Aujourd'hui</button>
+                                    </div>
+                                    <button type="button" class="rfcc-mcal__nav" aria-label="Semaine suivante" t-on-click="() => this.moveWeek(1)">
+                                        <i class="fa fa-chevron-right"/>
+                                    </button>
+                                </header>
+
+                                <div class="rfcc-mcal__strip">
+                                    <button t-foreach="planningWeekDays"
+                                            t-as="pillDay"
+                                            t-key="'mcal-' + pillDay.date"
+                                            type="button"
+                                            t-att-class="calendarPillClasses(pillDay, pillDay_index)"
+                                            t-on-click="() => this.selectCalendarMobileDay(pillDay_index)">
+                                        <span class="rfcc-mcal-day__dow" t-esc="pillDay.dowShort"/>
+                                        <span class="rfcc-mcal-day__num" t-esc="pillDay.dayNum"/>
+                                        <span t-if="shiftsCountForDate(pillDay.date)"
+                                              class="rfcc-mcal-day__badge"
+                                              t-esc="shiftsCountForDate(pillDay.date)"/>
+                                    </button>
+                                </div>
+
+                                <div class="rfcc-mcal__dayhead">
+                                    <h2 t-esc="calendarMobileDayLabel"/>
+                                    <div t-if="!mobileCalendarSummary.closed" class="rfcc-mcal__chips">
+                                        <span class="rfcc-mcal-chip">
+                                            <t t-esc="mobileCalendarSummary.shifts"/> poste<t t-if="mobileCalendarSummary.shifts > 1">s</t>
+                                        </span>
+                                        <span t-if="mobileCalendarSummary.holes" class="rfcc-mcal-chip rfcc-mcal-chip--warn">
+                                            <t t-esc="mobileCalendarSummary.holes"/> a pourvoir
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div t-if="mobileCalendarSummary.closed" class="rfcc-mcal-empty">
+                                    <i class="fa fa-moon-o" aria-hidden="true"/>
+                                    <p>Ferme ce jour-la</p>
+                                </div>
+                                <div t-elif="!mobileCalendarTimeline.length" class="rfcc-mcal-empty">
+                                    <i class="fa fa-calendar-o" aria-hidden="true"/>
+                                    <p>Aucun creneau planifie</p>
+                                    <span class="rfcc-muted">Ajoutez un poste pour commencer</span>
+                                </div>
+                                <div t-else="" class="rfcc-mcal__timeline">
+                                    <t t-foreach="mobileCalendarTimeline" t-as="item" t-key="item.id">
+                                        <button t-if="item.kind === 'hole'"
+                                                type="button"
+                                                class="rfcc-mcal-item rfcc-mcal-item--hole"
+                                                t-att-disabled="!canManagePlanning"
+                                                t-on-click="() => this.addShiftOnSlot(mobileCalendarActiveDay.date, item.slot)">
+                                            <span class="rfcc-mcal-item__time">
+                                                <t t-esc="formatHour(item.slot.start_hour) + ' – ' + formatHour(item.slot.end_hour)"/>
+                                            </span>
+                                            <span class="rfcc-mcal-item__body">
+                                                <strong>A pourvoir</strong>
+                                                <span>Toucher pour affecter</span>
+                                            </span>
+                                            <i class="fa fa-plus rfcc-mcal-item__action" aria-hidden="true"/>
+                                        </button>
+                                        <button t-elif="item.kind === 'shift'"
+                                                type="button"
+                                                t-att-class="agendaShiftCardClasses(item.shift)"
+                                                t-on-click="() => this.onAgendaShiftClick(item.shift)">
+                                            <span class="rfcc-mcal-item__time">
+                                                <t t-esc="formatHour(item.shift.start_hour) + ' – ' + formatHour(displayedEndHour(item.shift))"/>
+                                            </span>
+                                            <span class="rfcc-mcal-item__body">
+                                                <strong t-esc="item.shift.employee_name"/>
+                                                <span t-esc="item.shift.role || 'Equipe'"/>
+                                                <span t-if="shiftSchedulingMessage(item.shift)" class="rfcc-mcal-item__hint" t-esc="shiftSchedulingMessage(item.shift)"/>
+                                            </span>
+                                            <i class="fa fa-chevron-right rfcc-mcal-item__action" aria-hidden="true"/>
+                                        </button>
+                                    </t>
+                                </div>
+
+                                <div t-if="canManagePlanning" class="rfcc-mcal__footer">
+                                    <div class="rfcc-mcal__footer-actions">
+                                        <button type="button" class="rfcc-btn rfcc-btn--ghost rfcc-btn--sm" t-on-click="() => this.toggleCalendarMenu()">
+                                            <i class="fa fa-ellipsis-h"/> Actions
+                                        </button>
+                                    </div>
+                                    <div class="rfcc-toolbar-menu rfcc-toolbar-menu--mcal" t-if="state.calendarMenuOpen">
+                                        <button t-foreach="calendarPlanningActions"
+                                                t-as="action"
+                                                t-key="'mcal-action-' + action.id"
+                                                type="button"
+                                                t-attf-class="rfcc-btn rfcc-btn--{{ action.tone }} rfcc-btn--sm rfcc-toolbar-menu__item"
+                                                t-on-click="() => this.runCalendarPlanningAction(action.id)">
+                                            <span t-esc="action.label"/>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <button t-if="canManagePlanning and !mobileCalendarSummary.closed"
+                                        type="button"
+                                        class="rfcc-mcal-fab"
+                                        aria-label="Ajouter un creneau"
+                                        t-on-click="() => this.addShiftForMobileDay()">
+                                    <i class="fa fa-plus"/>
+                                </button>
+                            </div>
+
+                            <article t-if="!calendarUsesDayView" class="rfcc-panel rfcc-panel--calendar">
                                 <div class="rfcc-panel__head">
                                     <h2>Calendrier equipe</h2>
                                     <ul class="rfcc-planning-legend">
@@ -904,7 +1065,7 @@
                                 <div class="rfcc-calendar">
                                     <div class="rfcc-calendar__head">
                                         <div class="rfcc-calendar__corner"/>
-                                        <div t-foreach="planningWeekDays" t-as="day" t-key="'head-' + day.date" t-att-class="dayHeaderClasses(day)">
+                                        <div t-foreach="calendarDisplayDays" t-as="day" t-key="'head-' + day.date" t-att-class="dayHeaderClasses(day)">
                                             <strong t-esc="day.label"/>
                                         </div>
                                     </div>
@@ -915,7 +1076,7 @@
                                             </div>
                                         </div>
                                         <div class="rfcc-calendar__days">
-                                            <div t-foreach="planningWeekDays"
+                                            <div t-foreach="calendarDisplayDays"
                                                  t-as="day"
                                                  t-key="'col-' + day.date"
                                                  t-att-class="dayColumnClasses(day)"

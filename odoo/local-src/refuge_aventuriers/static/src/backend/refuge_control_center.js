@@ -62,6 +62,7 @@ function shiftEndsNextDay(slotHour) {
     return Number(slotHour) > 24.001;
 }
 const CALENDAR_PX_PER_HOUR = 40;
+const MOBILE_LAYOUT_BREAKPOINT = 1024;
 
 export class RefugeControlCenter extends Component {
     static template = "refuge_aventuriers.RefugeControlCenter";
@@ -88,6 +89,9 @@ export class RefugeControlCenter extends Component {
             stockPageSize: 24,
             userMenuOpen: false,
             mobileAuthOpen: false,
+            mobileDrawerOpen: false,
+            isMobileViewport: false,
+            calendarMobileDayIndex: 0,
             customerFilter: "all",
             activeWeekId: null,
             calendarWeekStart: formatLocalDate(mondayOf(new Date())),
@@ -149,8 +153,12 @@ export class RefugeControlCenter extends Component {
         this.onResizeMoveBound = (ev) => this.onResizeMove(ev);
         this.onResizeEndBound = () => this.onResizeEnd();
         this._onDocumentClickBound = (ev) => this.onDocumentClick(ev);
+        this._onResizeBound = () => this.updateMobileViewport();
         onMounted(() => {
             document.addEventListener("click", this._onDocumentClickBound);
+            window.addEventListener("resize", this._onResizeBound);
+            this.updateMobileViewport();
+            this.syncCalendarMobileDayToToday();
         });
         onWillStart(async () => {
             await this.loadApp();
@@ -164,6 +172,7 @@ export class RefugeControlCenter extends Component {
         });
         onWillUnmount(() => {
             document.removeEventListener("click", this._onDocumentClickBound);
+            window.removeEventListener("resize", this._onResizeBound);
             window.removeEventListener("pointermove", this.onResizeMoveBound);
             window.removeEventListener("pointerup", this.onResizeEndBound);
             window.removeEventListener("pointercancel", this.onResizeEndBound);
@@ -589,6 +598,52 @@ export class RefugeControlCenter extends Component {
     selectTab(tabId) {
         this.state.tab = tabId;
         this.state.userMenuOpen = false;
+        this.closeMobileDrawer();
+    }
+
+    updateMobileViewport() {
+        this.state.isMobileViewport = window.innerWidth < MOBILE_LAYOUT_BREAKPOINT;
+        if (!this.state.isMobileViewport) {
+            this.state.mobileDrawerOpen = false;
+        }
+    }
+
+    toggleMobileDrawer() {
+        this.state.mobileDrawerOpen = !this.state.mobileDrawerOpen;
+        if (this.state.mobileDrawerOpen) {
+            this.state.userMenuOpen = false;
+        }
+    }
+
+    closeMobileDrawer() {
+        this.state.mobileDrawerOpen = false;
+    }
+
+    syncCalendarMobileDayToToday() {
+        const today = formatLocalDate(new Date());
+        const days = this.planningWeekDays;
+        const index = days.findIndex((day) => day.date === today);
+        this.state.calendarMobileDayIndex = index >= 0 ? index : 0;
+    }
+
+    selectCalendarMobileDay(index) {
+        const days = this.planningWeekDays;
+        if (!days.length) {
+            return;
+        }
+        this.state.calendarMobileDayIndex = Math.min(Math.max(Number(index), 0), days.length - 1);
+    }
+
+    moveCalendarMobileDay(direction) {
+        const days = this.planningWeekDays;
+        if (!days.length) {
+            return;
+        }
+        const next = this.state.calendarMobileDayIndex + Number(direction);
+        if (next < 0 || next >= days.length) {
+            return;
+        }
+        this.state.calendarMobileDayIndex = next;
     }
 
     onDocumentClick(ev) {
@@ -596,6 +651,12 @@ export class RefugeControlCenter extends Component {
             const inUserMenu = ev.target.closest(".rfcc-sidebar__user-wrap, .rfcc-topbar__account--mobile");
             if (!inUserMenu) {
                 this.state.userMenuOpen = false;
+            }
+        }
+        if (this.state.mobileDrawerOpen) {
+            const inDrawer = ev.target.closest(".rfcc-sidebar, .rfcc-topbar__burger");
+            if (!inDrawer) {
+                this.closeMobileDrawer();
             }
         }
     }
@@ -913,12 +974,27 @@ export class RefugeControlCenter extends Component {
         monday.setDate(monday.getDate() + Number(direction) * 7);
         this.state.calendarWeekStart = formatLocalDate(monday);
         await this.loadApp(true);
+        if (this.state.isMobileViewport) {
+            const days = this.planningWeekDays;
+            const idx = this.state.calendarMobileDayIndex;
+            this.state.calendarMobileDayIndex = Math.min(idx, Math.max(days.length - 1, 0));
+        }
     }
 
     async goToCurrentWeek() {
         this.closeCalendarMenu();
         this.state.calendarWeekStart = formatLocalDate(mondayOf(new Date()));
         await this.loadApp(true);
+        this.syncCalendarMobileDayToToday();
+    }
+
+    async goToTodayDay() {
+        const monday = formatLocalDate(mondayOf(new Date()));
+        if (this.state.calendarWeekStart !== monday) {
+            await this.goToCurrentWeek();
+            return;
+        }
+        this.syncCalendarMobileDayToToday();
     }
 
     openTableOrder(table) {
@@ -1263,11 +1339,204 @@ export class RefugeControlCenter extends Component {
             return {
                 weekday: offset,
                 date: formatLocalDate(current),
+                dayNum: current.getDate(),
+                dowShort: new Intl.DateTimeFormat("fr-FR", { weekday: "narrow" }).format(current),
                 label: new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit" }).format(
                     current
                 ),
+                longLabel: new Intl.DateTimeFormat("fr-FR", {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                }).format(current),
             };
         });
+    }
+
+    isCalendarToday(dateText) {
+        return dateText === formatLocalDate(new Date());
+    }
+
+    shiftsCountForDate(date) {
+        return this.shiftsForDay(date).length;
+    }
+
+    calendarPillClasses(day, index) {
+        const classes = ["rfcc-mcal-day"];
+        if (this.state.calendarMobileDayIndex === index) {
+            classes.push("is-active");
+        }
+        if (this.isCalendarToday(day.date)) {
+            classes.push("is-today");
+        }
+        if (this.isDayClosed(day)) {
+            classes.push("is-closed");
+        }
+        return classes.join(" ");
+    }
+
+    get mobileCalendarSummary() {
+        const day = this.mobileCalendarActiveDay;
+        if (!day) {
+            return { shifts: 0, holes: 0, closed: true };
+        }
+        const closed = this.isDayClosed(day);
+        return {
+            shifts: this.shiftsCountForDate(day.date),
+            holes: closed ? 0 : this.uncoveredSlotsForDay(day).length,
+            closed,
+        };
+    }
+
+    get mobileCalendarTimeline() {
+        const day = this.mobileCalendarActiveDay;
+        if (!day || this.isDayClosed(day)) {
+            return [];
+        }
+        const items = [];
+        for (const slot of this.uncoveredSlotsForDay(day)) {
+            items.push({
+                kind: "hole",
+                id: `hole-${slot.id}`,
+                start: Number(slot.start_hour),
+                slot,
+            });
+        }
+        for (const shift of this.mobileCalendarShifts) {
+            items.push({
+                kind: "shift",
+                id: `shift-${shift.id}`,
+                start: Number(shift.start_hour),
+                shift,
+            });
+        }
+        return items.sort((a, b) => a.start - b.start || (a.kind === "hole" ? -1 : 1));
+    }
+
+    agendaShiftCardClasses(shift) {
+        const classes = ["rfcc-mcal-item", "rfcc-mcal-item--shift"];
+        if (this.isOwnShift(shift)) {
+            classes.push("rfcc-mcal-item--mine");
+        }
+        const warning = this.shiftSchedulingWarning(shift);
+        if (warning?.level === "unavailable") {
+            classes.push("rfcc-mcal-item--alert");
+        } else if (warning?.level === "preference") {
+            classes.push("rfcc-mcal-item--warn");
+        }
+        const colorClass = this.shiftColorClass(shift).replace("rfcc-calendar__event", "rfcc-mcal-item");
+        classes.push(colorClass);
+        return classes.join(" ");
+    }
+
+    addShiftForMobileDay() {
+        if (!this.canEditCalendar) {
+            return;
+        }
+        const day = this.mobileCalendarActiveDay;
+        if (!day || this.isDayClosed(day)) {
+            return;
+        }
+        const holes = this.uncoveredSlotsForDay(day);
+        if (holes.length) {
+            this.addShiftOnSlot(day.date, holes[0]);
+            return;
+        }
+        const dayShifts = this.shiftsForDay(day.date);
+        let startHour = 10;
+        if (dayShifts.length) {
+            startHour = Math.max(...dayShifts.map((s) => Number(s.end_hour))) + 0.5;
+        }
+        const endHour = Math.min(startHour + 2, this.calendarEndHour());
+        const employee = this.plannableEmployees[0];
+        if (!employee) {
+            return;
+        }
+        this.openModal(
+            null,
+            this.normalizeShiftDraft({
+                employee_id: String(employee.id),
+                role: employee.job_label || "Equipe",
+                date: day.date,
+                start_hour: startHour,
+                end_clock_hour: clockHourFromSlot(endHour),
+                end_ends_next_day: shiftEndsNextDay(endHour),
+                state: "proposed",
+            })
+        );
+    }
+
+    get calendarDisplayDays() {
+        const days = this.planningWeekDays;
+        if (!this.state.isMobileViewport || !days.length) {
+            return days;
+        }
+        const index = Math.min(
+            Math.max(this.state.calendarMobileDayIndex, 0),
+            days.length - 1
+        );
+        return [days[index]];
+    }
+
+    get calendarMobileDayLabel() {
+        const days = this.planningWeekDays;
+        if (!days.length) {
+            return "";
+        }
+        const index = Math.min(
+            Math.max(this.state.calendarMobileDayIndex, 0),
+            days.length - 1
+        );
+        return days[index].longLabel || days[index].label;
+    }
+
+    get calendarUsesDayView() {
+        return this.state.isMobileViewport;
+    }
+
+    get mobileCalendarActiveDay() {
+        const days = this.planningWeekDays;
+        if (!days.length) {
+            return null;
+        }
+        const index = Math.min(
+            Math.max(this.state.calendarMobileDayIndex, 0),
+            days.length - 1
+        );
+        return days[index];
+    }
+
+    get mobileCalendarShifts() {
+        const day = this.mobileCalendarActiveDay;
+        if (!day) {
+            return [];
+        }
+        return this.shiftsForDay(day.date)
+            .slice()
+            .sort(
+                (a, b) =>
+                    (a.start_hour - b.start_hour) ||
+                    (a.end_hour - b.end_hour) ||
+                    (a.id - b.id)
+            );
+    }
+
+    get mobileCalendarUncoveredSlots() {
+        const day = this.mobileCalendarActiveDay;
+        if (!day || this.isDayClosed(day)) {
+            return [];
+        }
+        return this.uncoveredSlotsForDay(day);
+    }
+
+    onAgendaShiftClick(shift) {
+        if (this.state.isDragging || this.state.resizePreview || this.resizeSession) {
+            return;
+        }
+        if (!this.canEditCalendar && !this.isStaffRole) {
+            return;
+        }
+        this.openModal(shift, null, { readOnly: !this.canEditCalendar });
     }
 
     slotsForWeekday(weekday) {
